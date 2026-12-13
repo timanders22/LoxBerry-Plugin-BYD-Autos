@@ -886,7 +886,7 @@ function by_pruefungen()
                                    : by_t('TEST.A_GEFAHR_AUS'));
 
     /* ---- 24. Die Marke der laufenden Aktualisierung ----
-     * Zu jeder Regel gehoert das Werkzeug, das sie findet (CLAUDE.md,
+     * Zu jeder Regel gehoert das Werkzeug, das sie findet (Hausregeln,
      * Abschnitt 6). Diese Zeile ist es fuer die Marke.
      *
      * Gilt die Marke, ist diese Seite gar nicht zu sehen - index.php zeigt

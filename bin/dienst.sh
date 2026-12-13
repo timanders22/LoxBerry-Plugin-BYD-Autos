@@ -273,7 +273,7 @@ upgrade_laeuft() {
     #       abgebrochene Installation darf den Dienst nicht fuer immer
     #       stilllegen; dasselbe leistet die Frist von 3600 s.
     #   Marke da, Uhr nicht lesbar          -> sie GILT. Ein Schutz faellt
-    #       geschlossen aus (CLAUDE.md, Abschnitt 4). Ohne diesen Zweig
+    #       geschlossen aus (Hausregeln, Abschnitt 4). Ohne diesen Zweig
     #       rechnete die Schale mit einer leeren Zeichenkette, das Alter
     #       wuerde negativ, die Bedingung fiele durch - und der Dienst
     #       startete mitten in der Aktualisierung.

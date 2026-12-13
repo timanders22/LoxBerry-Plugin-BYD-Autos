@@ -941,7 +941,7 @@ if ($by_post && $by_formular === 'selbsttest') {
  * traegt sie ein Geheimnis, und der Hinweis am Knopf sagt das.
  *
  * C10 (Durchgang 29.09.2026): dazu Benutzername, Passwort, Steuer-PIN und
- * Land des BYD-Kontos (Hausstandard CLAUDE.md 9, Regeln/05). Bis 0.9.19
+ * Land des BYD-Kontos (Hausstandard Hausregeln 9, Regeln/05). Bis 0.9.19
  * fehlten sie, obwohl der Text am Knopf "enthaelt Ihre Zugangsdaten" sagte.
  *
  * U4: dieser und der naechste Handler stehen seit dem Umbau VOR dem Laden -
@@ -1225,7 +1225,7 @@ ob_start();
     ? by_e(trim($by_fz['marke'] . ' ' . $by_fz['modell'])) : by_e(by_t('ALLG.OHNE_NAMEN')) ?></b>
 (<?= by_e(by_t('ALLG.FAHRZEUG')) ?> <?= by_e($by_nr) ?><?= !empty($by_fz['kennzeichen']) ? ', ' . by_e($by_fz['kennzeichen']) : '' ?>)
 &middot; <?= by_e(by_t('ALLG.SOC')) ?> <b><?= !isset($by_fz['SOC']) || $by_fz['SOC'] === null ? '&ndash;' : by_e($by_fz['SOC']) . ' %' ?></b>
-&middot; <?= by_e(by_t('ALLG.REICHWEITE')) ?> <?= !isset($by_fz['REICHW']) || $by_fz['REICHW'] === null ? '&ndash;' : by_e($by_fz['REICHW']) . ' km' ?>
+&middot; <?= by_e(by_t('ALLG.REICHWEITE')) ?> <?= !isset($by_fz['REICHW']) || $by_fz['REICHW'] === null ? '&ndash;' : by_e($by_fz['REICHW']) . ' km' ?>&#32;
 &middot; <?= by_e(by_t('ALLG.KM')) ?> <?= !isset($by_fz['KM']) || $by_fz['KM'] === null ? '&ndash;' : by_e($by_fz['KM']) . ' km' ?>
 <div style="margin-top:8px;"><?= by_soc_svg(by_verlauf_lesen((int) $by_nr)) ?></div>
 <div class="sm-hilfe"><?= by_t('ALLG.VERLAUF_HINWEIS') ?></div>
