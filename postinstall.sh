@@ -121,7 +121,10 @@ trap by_marke_bei_abbruch EXIT
 # BydRemoteControlError, BydApiError mit derselben Basis, Abhaengigkeiten gleich.
 # Geaendert hat sich unter anderem app_version 3.2.2 -> 3.6.0 in BydConfig.
 # Die Einstellung pybyd_neueste (unten) holt auf Wunsch die neueste Fassung.
-PYBYD="0.0.88"
+#
+# 0.9.54 (Issue #4, 24.12.2026): 0.0.98. Fassungen bis 0.0.96 senden beim Anmelden
+# das Feld appName; BYD weist das seit Dezember 2026 mit code=1033 ab (pyBYD PR 125).
+PYBYD="0.0.98"
 
 mkdir -p "$PDATA" "$PLOG" "$PCONFIG" "$PDATA/befehle" "$PDATA/antworten" || {
     echo "<FAIL> Ordner konnten nicht angelegt werden."
@@ -295,6 +298,12 @@ if [ -f "$DSICHERUNG" ] && [ ! -L "$DSICHERUNG" ] && [ -s "$DSICHERUNG" ]; then
             echo "<INFO> bleibt liegen unter $DSICHERUNG"
         fi
     fi
+fi
+
+# Issue #4: eine Sperre aus code=1033 beruht nicht auf falschen Zugangsdaten.
+if [ -f "$PDATA/anmeldung.json" ] && grep -q 'code=1033' "$PDATA/anmeldung.json" 2>/dev/null; then
+    rm -f "$PDATA/anmeldung.json" && \
+        echo "<OK> Anmeldesperre aufgehoben: sie beruhte auf der Antwort code=1033 (Netz belegt) von BYD."
 fi
 
 # ---------- Python suchen ----------

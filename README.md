@@ -1,6 +1,6 @@
 # LoxBerry-Plugin: BYD Autos
 
-Version 0.9.53
+Version 0.9.54
 
 Bindet **Fahrzeuge von BYD** über das BYD-Konto an Loxone an: Ladezustand,
 Kilometerstand, Reichweite, Ladezustand des Steckers, Restladezeit,
@@ -40,6 +40,12 @@ schreibenden Befehl.
 > gesperrt, und deshalb trägt die Feldtabelle im Reiter *Einbindung in Loxone*
 > eine Spalte **Herkunft**. Ein Feld, das niemand gemessen hat, darf nicht
 > aussehen wie eines, das jemand gemessen hat.
+
+## Neu in 0.9.54
+
+- **Behoben – Anmeldung scheitert mit `code=1033 message=Network busy` (Issue #4):** BYD weist seit Dezember 2026 Anmeldungen ab, die das Feld `appName` tragen. pybyd bis 0.0.96 sendet es. Installiert wird jetzt pybyd 0.0.98, das ohne dieses Feld anmeldet und auch die gleichzeitig geänderte Fahrzeugliste wieder liest. Gefunden und behoben im Projekt [pyBYD](https://github.com/jkaberg/pyBYD/pull/125). Die Aktualisierung des Plugins genügt.
+- **Behoben – Anmeldesperre ließ sich nicht aufheben (Issue #4):** Die Sperre fiel nur, wenn sich die Zugangsdaten änderten. Wer wie verlangt dieselben Daten noch einmal eintrug, blieb gesperrt. Jetzt genügt es, das Passwort neu einzutragen und zu speichern; die Seite bestätigt das.
+- **Berichtigt – `code=1033` und `code=1008` zählen nicht mehr für die Anmeldesperre:** BYD meldet damit „Netz belegt“ und urteilt nicht über die Zugangsdaten. Eine Sperre, die aus `code=1033` entstanden ist, hebt das Update auf.
 
 ## Neu in 0.9.53
 
@@ -390,7 +396,7 @@ mit Datei:Zeile: `Pruefung-Durchgang-2026-09-29/BYD-Autos_BEFUNDE_UND_VERBESSERU
 * **Anmeldesperre.** Abgewiesene Anmeldungen werden in einer Datei im
   Datenordner gezählt, die Wächter und Neustart überlebt. Nach 5 Abweisungen in
   24 Stunden meldet sich das Plugin nicht mehr an, bis im Reiter
-  *Einstellungen* neue Zugangsdaten gespeichert sind. Bis 0.9.18 löschte jeder
+  *Einstellungen* das Passwort neu eingetragen und gespeichert ist. Bis 0.9.18 löschte jeder
   Wächterlauf den Zähler: bei falschem Passwort bis zu etwa 1 440
   Fehlanmeldungen am Tag.
 * **PIN-Bremse.** Nach 3 gescheiterten Freischaltungen sind schaltende Befehle
@@ -1089,8 +1095,8 @@ Zwei freie Arbeiten, beide öffentlich:
 
 * **[pybyd](https://github.com/jkaberg/pyBYD)** — ein asynchroner Python-Client
   für die BYD-Fahrzeugschnittstelle, MIT-Lizenz. Dieses Plugin benutzt ihn als
-  Bibliothek; installiert wird die Fassung **0.0.88** (seit 0.9.48, bis 0.9.47
-  0.0.73; auf Wunsch die neueste, siehe „Neu in 0.9.48“). Der Autor kennzeichnet sie ausdrücklich als **Alpha**: „API
+  Bibliothek; installiert wird die Fassung **0.0.98** (seit 0.9.54, davor
+  0.0.88 und bis 0.9.47 0.0.73; auf Wunsch die neueste, siehe „Neu in 0.9.48“). Der Autor kennzeichnet sie ausdrücklich als **Alpha**: „API
   may evolve before 1.0". Voraussetzung ist **Python 3.11 oder neuer**.
 * **[ioBroker.byd](https://github.com/TA2k/ioBroker.byd)** — ein
   ioBroker-Adapter für dieselbe Schnittstelle. Aus seinem Quelltext stammen die

@@ -397,8 +397,11 @@ DATEI_ANMELDUNG = PDATA / "anmeldung.json"
 SKRIPT_MELDEN = SELF / "by_notify.php"
 ANMELDESPERRE_TEXT = ("Die Anmeldung bei BYD wurde %d-mal innerhalb von 24 Stunden "
                       "abgewiesen. Das Plugin meldet sich nicht mehr an, bis im Reiter "
-                      "Einstellungen neue Zugangsdaten gespeichert sind - so sperrt BYD "
-                      "das Konto nicht." % ANMELDE_GRENZE)
+                      "Einstellungen das Passwort neu eingetragen und gespeichert ist (auch "
+                      "dasselbe) - so sperrt BYD das Konto nicht." % ANMELDE_GRENZE)
+
+# Issue #4: BYD antwortet beim Anmelden mit "Network busy", ohne ueber die Zugangsdaten zu urteilen.
+BELEGT_CODES = ("1033", "1008")
 
 # C5: PIN-Bremse und Obergrenze schaltender Befehle. Bis 0.9.19 wurde eine
 # gescheiterte Freischaltung nicht vermerkt: 12 Befehle mit falscher PIN
@@ -1105,6 +1108,13 @@ def zugang_kennung() -> str:
         return ""
 
 
+def ist_belegt(err: BaseException) -> bool:
+    """Hat BYD "Netz belegt" gemeldet statt die Zugangsdaten abzuweisen?"""
+    if str(getattr(err, "code", "") or "") in BELEGT_CODES:
+        return True
+    return bool(re.search(r"\bcode=(?:%s)\b" % "|".join(BELEGT_CODES), str(err)))
+
+
 def ist_anmeldefehler(err: BaseException) -> bool:
     """Wurde die ANMELDUNG abgewiesen - und nicht bloss das Netz gestoert?
 
@@ -1113,6 +1123,8 @@ def ist_anmeldefehler(err: BaseException) -> bool:
     still, bis jemand die Zugangsdaten neu speichert. Den Namen
     BydAuthenticationError fuehrt schon fehlertext(); an der echten
     Bibliothek ist er NICHT nachgemessen (kein BYD-Konto)."""
+    if ist_belegt(err):
+        return False
     for k in type(err).__mro__:
         if k.__name__.endswith("AuthenticationError"):
             return True
@@ -2618,6 +2630,11 @@ def fehlertext(err: BaseException) -> str:
     inhalt = str(err) or name
     klein = inhalt.lower()
 
+    if name in ("BydAuthenticationError",) and ist_belegt(err):
+        return ("BYD hat die Anmeldung mit \"Netz belegt\" beantwortet (%s). Das sagt nichts ueber "
+                "Benutzername und Passwort und zaehlt nicht fuer die Anmeldesperre. Bleibt es dabei, "
+                "hat BYD vermutlich seine Schnittstelle geaendert: das Plugin aktualisieren."
+                % fehler_ausschnitt(inhalt))
     if name in ("BydAuthenticationError",):
         # 0.9.48 (Nachtrag 22.11.2026, wie Skoda-Connect-NG 0.9.53): bis hierher hiess es "Benutzername oder
         # Passwort stimmen nicht". pybyd 0.0.88 wirft diesen Fehler aber fuer JEDEN Anmeldecode ungleich 0 (ausser

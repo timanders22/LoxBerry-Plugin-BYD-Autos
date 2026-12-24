@@ -335,8 +335,8 @@ starten() {
     # gemeldet. Neue Zugangsdaten im Reiter Einstellungen heben sie auf.
     if anmeldung_gesperrt; then
         echo "FEHLER: Die Anmeldung bei BYD wurde wiederholt abgewiesen. Das Plugin meldet"
-        echo "        sich nicht mehr an, bis im Reiter Einstellungen neue Zugangsdaten"
-        echo "        gespeichert sind. Es wurde nichts gestartet."
+        echo "        sich nicht mehr an, bis im Reiter Einstellungen das Passwort neu"
+        echo "        eingetragen und gespeichert ist (auch dasselbe). Es wurde nichts gestartet."
         return 1
     fi
     # Die Ausgabe des Dienstes geht in die Startdatei, NICHT in das Protokoll:
@@ -374,7 +374,7 @@ starten() {
     fi
     if anmeldung_gesperrt; then
         echo "FEHLER: Die Anmeldung bei BYD wurde abgewiesen, die Anmeldesperre gilt jetzt."
-        echo "        Neue Zugangsdaten im Reiter Einstellungen speichern."
+        echo "        Im Reiter Einstellungen das Passwort neu eintragen und speichern."
     fi
     echo "FEHLER: Start fehlgeschlagen. Die letzten Zeilen der Startdatei:"
     tail -n 5 "$STARTLOG" 2>/dev/null | sed 's/^/        /'
@@ -457,7 +457,7 @@ case "$1" in
                 case "$JETZT" in ''|*[!0-9]*) exit 0 ;; esac
                 if [ $((JETZT - LETZT)) -ge 3600 ]; then
                     echo "$JETZT" > "$SPERRMERK"
-                    echo "[$(date '+%Y-%m-%d %H:%M:%S')] Waechter: die Anmeldesperre gilt - kein Neustart, bis neue Zugangsdaten gespeichert sind." >> "$LOGDATEI"
+                    echo "[$(date '+%Y-%m-%d %H:%M:%S')] Waechter: die Anmeldesperre gilt - kein Neustart, bis das Passwort neu eingetragen und gespeichert ist." >> "$LOGDATEI"
                 fi
                 exit 0
             fi

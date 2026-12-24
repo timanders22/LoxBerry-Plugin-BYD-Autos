@@ -1147,6 +1147,7 @@ function by_einmal_lesen()
  * GELTENDEN Zugangsdaten? Dieselbe Rechnung wie anmeldung_lesen() in
  * bin/byd.py: anmeldung.json traegt die sha256-Pruefsumme von zugang.json.
  * Neue Zugangsdaten aendern die Datei - dann gilt die Sperre nicht mehr.
+ * Bei unveraenderten hebt by_anmeldesperre_aufheben() sie auf.
  */
 function by_anmeldesperre()
 {
@@ -1164,6 +1165,20 @@ function by_anmeldesperre()
     $aus['gesperrt'] = 1;
     $aus['anzahl'] = isset($a['fehl']) && is_array($a['fehl']) ? count($a['fehl']) : 0;
     return $aus;
+}
+
+/** Hebt eine geltende Anmeldesperre auf. Rueckgabe: 1 aufgehoben, 0 es galt keine, -1 gescheitert. */
+function by_anmeldesperre_aufheben()
+{
+    $s = by_anmeldesperre();
+    if (!$s['gesperrt']) {
+        return 0;
+    }
+    if (!@unlink(by_paths()['datadir'] . '/anmeldung.json')) {
+        return -1;
+    }
+    by_log('Anmeldesperre aufgehoben: das Passwort wurde im Reiter Einstellungen neu eingetragen.');
+    return 1;
 }
 
 /* ---------------- Zwischenspeicher lesen ---------------- */

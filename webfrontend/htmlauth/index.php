@@ -594,6 +594,13 @@ if ($by_post && $by_formular === 'einstellungen') {
     } elseif (!by_zugang_speichern($by_benutzer, $by_pw, $by_pin, $by_land)) {
         // Leer heisst in by_zugang_speichern(): bisherigen Wert behalten.
         $by_fehler[] = by_t('EINST.FEHLER_ZUGANG_SPEICHERN');
+    } elseif ($by_pw !== '') {
+        $by_auf = by_anmeldesperre_aufheben();
+        if ($by_auf === 1) {
+            $by_meldungen[] = by_t('EINST.SPERRE_AUFGEHOBEN');
+        } elseif ($by_auf < 0) {
+            $by_fehler[] = by_t('EINST.FEHLER_SPERRE_AUFHEBEN');
+        }
     }
     $by_zg = by_zugang();
     // Schreibende Befehle ohne Steuer-PIN sind eine Beanstandung, aber kein
