@@ -55,6 +55,8 @@
  * richtig.
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen();
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 /* display_errors ausdruecklich AUS, und das ist kein Widerspruch zur Hausregel
  * "ein Absturz darf kein leerer HTTP 500 sein".
@@ -88,6 +90,7 @@ if (!is_file(__DIR__ . '/by_lib.php')) {
     exit;
 }
 require_once __DIR__ . '/by_lib.php';
+schaubild_band_http('aktion', array('fahrzeug', 'temp', 'stufe', 'minuten'), by_lesende());
 
 /**
  * Antwort abschliessen. Der Text steht in einer Zeile, damit Loxone ihn mit
@@ -152,7 +155,7 @@ if (isset($_GET['selftest']) && (string) $_GET['selftest'] === '1') {
         by_ende(403, 'SELFTEST;OK=0;ERR=KEIN_TOKEN_EINGERICHTET',
             'Die Plugin-Oberflaeche wurde noch nie geoeffnet - es gibt noch kein Token.');
     }
-    if (!hash_equals($by_soll, $by_ist)) {
+    if (!schaubild_band_frei(hash_equals($by_soll, $by_ist))) {
         by_ende(403, 'SELFTEST;OK=0;ERR=TOKEN');
     }
     by_ende(200, sprintf('SELFTEST;OK=1;TOKEN=OK;STEUERUNG=%s;FAHRZEUGE=%d;ALTER=%d',
@@ -171,7 +174,7 @@ if ($by_soll === '') {
     by_ende(403, 'BYD;OK=0;GRUND=KEIN_TOKEN_GESETZT',
         'Die Plugin-Oberflaeche wurde noch nie geoeffnet - es gibt noch kein Token.');
 }
-if (!hash_equals($by_soll, $by_ist)) {
+if (!schaubild_band_frei(hash_equals($by_soll, $by_ist))) {
     by_ende(403, 'BYD;OK=0;GRUND=TOKEN');
 }
 /* Gruppe 42 (G3): endpunkt_ein = 0 sperrt den Endpunkt (lesend und schaltend) - nach dem Token, damit

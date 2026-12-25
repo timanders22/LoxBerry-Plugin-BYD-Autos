@@ -73,7 +73,7 @@ SELF=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)          # <home>/bin/plugi
 # Pruefung-BYD-Autos-0.9.17, Faelle F1 bis F4; Lehre aus
 # Stand-Protokolle/2026-09-18_Welle1, "Neue Lehre fuer alle H1-Linien").
 lb_wurzel_taugt() {   # $1 Kandidat
-    [ -n "$1" ] && [ -d "$1/config/plugins" ] && [ -d "$1/data/plugins" ]
+    [ -n "$1" ] && [ -d "$1/config/plugins" ] && [ -d "$1/data/plugins" ] && [ -f "$1/config/system/general.json" ]
 }
 lb_wurzel_suchen() {
     v="$SELF"

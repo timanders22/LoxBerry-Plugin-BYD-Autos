@@ -71,6 +71,12 @@ case "$3" in
         fi ;;
 esac
 
+# plugininstall.pl ruft beim Entfernen jedes data/system/uninstall/<name>* auf; $2 ist der Name des entfernten Plugins.
+if [ -n "$2" ] && [ "$2" != "bydautos" ]; then
+    echo "<INFO> Deinstallation von '$2' - dieses Skript gehoert zu 'bydautos' und tut nichts."
+    exit 0
+fi
+
 ARGV3=$3
 ARGV5=$5
 PFOLDER="${ARGV3:-bydautos}"
@@ -95,7 +101,7 @@ BASE="${ARGV5:-$LBHOMEDIR}"
 # $5 und LBHOMEDIR loeschte dieses Skript die Zweitschrift in einem fremden
 # Baum, der nur config/plugins und data/plugins trug, und meldete <OK>.
 ist_wurzel() {
-    [ -n "$1" ] && [ -d "$1/config/plugins" ] && [ -d "$1/data/plugins" ]
+    [ -n "$1" ] && [ -d "$1/config/plugins" ] && [ -d "$1/data/plugins" ] && [ -f "$1/config/system/general.json" ]
 }
 if ! ist_wurzel "$BASE"; then
     v=$(cd "$(dirname "$(readlink -f "$0")")" 2>/dev/null && pwd)

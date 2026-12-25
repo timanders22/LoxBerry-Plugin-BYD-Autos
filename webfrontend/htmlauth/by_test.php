@@ -938,6 +938,8 @@ function by_pruefungen()
     foreach (by_haus_pruefzeilen($cfg) as $by_hz) {
         $zeilen[] = by_pruefzeile($by_hz[1] ? 1 : 2, by_e($by_hz[0]), by_e($by_hz[2]));
     }
+    list($by_sb_ok, $by_sb_satz) = schaubild_pruefzeile(require __DIR__ . '/schaubild_linie.php');
+    $zeilen[] = by_pruefzeile($by_sb_ok ? 1 : 0, by_t('SCHAUBILD.PRUEFUNG'), by_e($by_sb_satz));
     list($by_sfs, $by_sft) = by_sammel_lage($cfg);
     $zeilen[] = by_pruefzeile($by_sfs, by_t('EINST.F_HAUS_FAHRZEUG'), by_e($by_sft));
     $by_vk = by_vorklima_pruefzeile($cfg);

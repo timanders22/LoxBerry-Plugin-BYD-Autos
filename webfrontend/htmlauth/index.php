@@ -19,6 +19,9 @@
  * Kompatibel mit PHP 7.4 und PHP 8.x (LoxBerry 3.x/4.x).
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen(array('tts_ziel_art' => 1, 'tts_ziel_ein' => 1, 'tts_ziel_laut' => 1, 'tts_ziel_loeschen' => 1,
+    'tts_ziel_sprache' => 1, 'tts_ziel_wo' => 1));
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 
 /* Bibliothek einbinden. Sie liegt unter webfrontend/html/, weil der
@@ -129,7 +132,7 @@ if (by_upgrade_laeuft()) {
  */
 function by_reiter_liste()
 {
-    return array('tab-settings', 'tab-mqtt', 'tab-loxone', 'tab-ladungen', 'tab-test',
+    return array('tab-settings', 'tab-schaubild', 'tab-mqtt', 'tab-loxone', 'tab-ladungen', 'tab-test',
                  'tab-log');
 }
 
@@ -156,6 +159,9 @@ $by_beanstandet = array();
 $by_post = (isset($_SERVER['REQUEST_METHOD']) ? $_SERVER['REQUEST_METHOD'] : '') === 'POST';
 // U1: war es ein POST? Bleibt wahr, auch wenn das Formularmerkmal nicht passt.
 $by_post_roh = $by_post;
+$by_sb = require __DIR__ . '/schaubild_linie.php';
+$by_sb_felder = '<input data-role="none" type="hidden" name="formular" value="schaubild"><input data-role="none" type="hidden" name="activetab" value="tab-schaubild"><input data-role="none" type="hidden" name="formtoken" value="' . by_e(by_formtoken()) . '">';
+if (!$by_post) { schaubild_abruf($by_sb, $by_sb_felder); }
 /* U1: die Einmalmeldung der vorigen Anfrage - NUR beim GET. Beim POST sind die
  * Listen die Sammler der Eingabepruefung. */
 if (!$by_post) {
@@ -224,7 +230,7 @@ $by_formular = ($by_post && isset($_POST['formular'])) ? (string) $_POST['formul
 $by_formulare = array('einstellungen', 'mqtt', 'dienst', 'token', 'log', 'test',
                       'vorlage', 'selbsttest', 'sichern', 'zurueck', 'ladungen', 'ansage',
                       /* Gruppe 42 (0.9.29): Hausform, Bruecke/Endpunkt, Testmeldung an SignalBot */
-                      'g42', 'g42mqtt', 'signaltest');
+                      'g42', 'g42mqtt', 'signaltest', 'schaubild');
 if ($by_post && !in_array($by_formular, $by_formulare, true)) {
     $by_fehler[] = by_t('ALLG.FEHLER_FORMULAR');
     $by_post = false;
@@ -271,7 +277,7 @@ if ($by_post && $by_formular === 'vorlage') {
     }
 }
 if ($by_post && $by_formular === 'vorlage') {
-    $by_nr = (isset($_POST['nummer']) && preg_match('/^[0-9]{1,2}$/', (string) $_POST['nummer']))
+    $by_nr = (isset($_POST['nummer']) && preg_match('/^[0-9]{1,2}\z/', (string) $_POST['nummer']))
         ? (int) $_POST['nummer'] : 1;
     $by_art = (string) $_POST['download'];
     // Gruppe 42: download=befehle - die Vorlage der Befehlsbruecke (bb_vorlage(), CRLF).
@@ -1014,6 +1020,12 @@ if ($by_post && $by_formular === 'zurueck' && isset($_POST['by_zurueck'])) {
     $by_tab = 'tab-settings';
 }
 
+if ($by_post && $by_formular === 'schaubild') {
+    list($by_sb_ok, $by_sb_satz) = schaubild_absenden($by_sb, $_POST);
+    if ($by_sb_ok) { $by_meldungen[] = by_e($by_sb_satz); } else { $by_stoerungen[] = by_e($by_sb_satz); }
+    $by_tab = 'tab-schaubild';
+}
+
 /* ---------------- U1: nach jedem POST umleiten ----------------
  * Regeln/04 (Klasse 4): jeder POST-Handler endet mit 303, das Ergebnis reist
  * als Einmalmeldung. Bis 0.9.19 renderten alle Zweige direkt (HTTP 200,
@@ -1095,7 +1107,14 @@ ob_start();
 .sm-pre { background: #f4f4f4; border: 1px solid #ccc; padding: 10px; font-size: 0.85em;
     overflow: auto; margin: 8px 0; white-space: pre-wrap; }
 .sm-knopfreihe { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 4px; align-items: stretch; }
-.sm-knopfreihe form { margin: 0; display: flex; }
+.sm-knopfreihe form { margin: 0; display: flex; flex-wrap: wrap; gap: 10px; max-width: 100%; }
+.sm-knopfreihe form > label, .sm-knopfreihe form > input { align-self: center; }
+@media (max-width: 640px) {
+    .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn { min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; flex-shrink: 1; }
+    .sm-wrap select[data-role], .sm-wrap textarea[data-role], .sm-wrap input[data-role] { max-width: 100%; box-sizing: border-box; }
+    .sm-wrap label { white-space: normal; }
+    .sm-wrap code, .sm-wrap .sm-mono { overflow-wrap: anywhere; }
+}
 .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn {
     flex: 0 0 auto; min-width: 250px; text-align: center; display: inline-flex;
     align-items: center; justify-content: center; line-height: 1.25;
@@ -1264,6 +1283,7 @@ ob_start();
      misst der Reiter Test nach. -->
 <div class="sm-tabs">
 	<a class="sm-tab<?= $by_tab === 'tab-settings' ? ' sm-active' : '' ?>" data-ziel="tab-settings" href="index.php?form=settings"><?= by_e(by_t('REITER.EINSTELLUNGEN')) ?></a>
+	<a class="sm-tab<?= $by_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" data-ziel="tab-schaubild" href="index.php?form=schaubild"><?= by_e(by_t('SCHAUBILD.REITER')) ?></a>
 	<a class="sm-tab<?= $by_tab === 'tab-mqtt' ? ' sm-active' : '' ?>" data-ziel="tab-mqtt" href="index.php?form=mqtt">MQTT</a>
 	<a class="sm-tab<?= $by_tab === 'tab-loxone' ? ' sm-active' : '' ?>" data-ziel="tab-loxone" href="index.php?form=loxone"><?= by_e(by_t('REITER.LOXONE')) ?></a>
 	<a class="sm-tab<?= $by_tab === 'tab-ladungen' ? ' sm-active' : '' ?>" data-ziel="tab-ladungen" href="index.php?form=ladungen"><?= by_e(by_t('REITER.LADUNGEN')) ?></a>
@@ -1727,6 +1747,12 @@ $by_gh = function ($k) use ($by_cfg) { return by_eingabe_an('g42', $k, !empty($b
     <button data-role="none" class="sm-btn sm-b-aktion" type="submit" name="by_zurueck" value="1"><?= by_t('EINST.K_ZURUECK') ?></button>
   </form>
 </div>
+</div>
+
+<!-- ================= Reiter: Schaubild ================= -->
+<div class="sm-seite<?= $by_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" id="tab-schaubild">
+<h2><?= by_e(by_t('SCHAUBILD.REITER')) ?></h2>
+<?= schaubild_reiter_html($by_sb, $by_sb_felder) ?>
 </div>
 
 <!-- ================= Reiter: MQTT ================= -->
@@ -2542,6 +2568,7 @@ if (class_exists('LBWeb', false) && method_exists('LBWeb', 'loglist_html')) {
 	zeige(<?= json_encode($by_tab) ?>);
 })();
 </script>
+<script src="beschriftung.js?v=<?= (int) @filemtime(__DIR__ . '/beschriftung.js') ?>" defer></script>
 <?php
 echo by_merkmal_einsetzen((string) ob_get_clean(), $by_pruefungen);
 if ($by_rahmen) {

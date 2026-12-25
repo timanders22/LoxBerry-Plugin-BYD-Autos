@@ -66,9 +66,12 @@
  *   geprueft". bb_praefix_gueltig() bleibt unveraendert: die Bruecke uebernimmt das Praefix der Linie, und eine
  *   Abweisung dort haette Status und Hoerer abgeschaltet - ein schon gespeichertes Praefix bleibt aber in Betrieb.
  *   Abgewiesen wird beim Speichern und Zurueckspielen in der Linie. Selbsttest: ein Fall mehr.
+ *
+ * 1.0.5, Tabellenfassung bleibt 1: der Dienst haelt jede Quittung im Befehlsband des Schaubilds fest (schaubild.php,
+ *   nur wenn die Linie das Modul laedt). Texte stehen dort ohne Inhalt. Selbsttest: zwei Faelle mehr.
  */
 
-define('BB_FASSUNG', '1.0.4');
+define('BB_FASSUNG', '1.0.5');
 define('BB_ZUORDNUNG_FASSUNG', 1);
 define('BB_SPERRE_VORGABE', 60);
 define('BB_SPERRE_MAX', 3600);
@@ -532,8 +535,13 @@ function bb_stapel(array $zeilen, array &$st, array $z, array $e, $senden, $uhr)
     $vor = $e['praefix'] . '/befehl/';
     $ende = false;
     $kand = array();
-    $quitt = function ($name, $text, $wert = null) use (&$st, $senden, $uhr) {
+    $band = isset($e['band']) && is_callable($e['band']) ? $e['band'] : null;
+    $quitt = function ($name, $text, $wert = null) use (&$st, $senden, $uhr, $band) {
         call_user_func($senden, $name, $text);
+        if ($band !== null) {
+            $gut = $text === 'angenommen';
+            call_user_func($band, 'mqtt', $name, isset($wert['wert']) ? (string) $wert['wert'] : '', $gut, $gut ? '' : preg_replace('/^abgelehnt: /', '', $text));
+        }
         $st['letzter'] = array('name' => $name, 'ergebnis' => $text, 'zeit' => (int) call_user_func($uhr));
         if ($wert !== null) { $st['letzter'] += $wert; }
     };
@@ -1014,6 +1022,7 @@ function bb_dienst()
                 if ($e2 === null) { $e2 = $e; }
                 $GLOBALS['bb_einst'] = $e2;
                 $e2['praefix'] = $praefix;   // die Zeilen gehoeren zum laufenden Abo
+                $e2['band'] = function_exists('schaubild_band_merken') ? 'schaubild_band_merken' : null;
                 $senden = function ($name, $text) use ($b, $opt, $praefix, &$st) {
                     if (!bb_mqtt_senden($b, $opt, $praefix . '/befehl/' . $name . '/quittung', $text)) {
                         bb_log_gebremst($st, 'quittung', 'WARN', 'Quittung liess sich nicht senden (mosquitto_pub).', 3600);
@@ -1600,6 +1609,11 @@ function bb_selbsttest()
     $neu();
     $lauf(array($Z('laut', '42', '1')));
     $pruef(!$auf && !$q && $st['zaehler']['verworfen'] === 1, 'retained verworfen, keine Quittung');
+    $neu();
+    $gemerkt = array();
+    $lauf(array($Z('laut', '42'), $Z('ansage', 'Hallo'), $Z('fremd', '1')), $e + array('band' => function () use (&$gemerkt) { $gemerkt[] = func_get_args(); }));
+    $pruef(in_array(array('mqtt', 'laut', '42', true, ''), $gemerkt, true) && in_array(array('mqtt', 'fremd', '', false, 'unbekannter Befehl'), $gemerkt, true), 'Befehlsband: angenommen und abgelehnt');
+    $pruef(count($gemerkt) === 3 && strpos(json_encode($gemerkt), 'Hallo') === false, 'Befehlsband ohne Ansagetext');
     $neu();
     $lauf(array('0 p/befehl/laut/quittung ' . bin2hex('angenommen')));
     $pruef(!$auf && !$q && $st['zaehler']['quittungen_gesehen'] === 1, 'eigene Quittung uebergangen');

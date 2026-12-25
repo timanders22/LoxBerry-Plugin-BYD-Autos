@@ -35,6 +35,7 @@ require_once __DIR__ . '/meldung.php';     // Statusmeldungen an SignalBot (seit
  * anderen Linien. Die Beschreibung dieser Linie steht in by_sicherung_beschreibung(). Die Datei tut beim
  * Laden nichts ausser Funktionen anzulegen und antwortet bei direktem Aufruf mit 403. */
 require_once __DIR__ . '/sicherung.php';
+require_once __DIR__ . '/schaubild.php';
 require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter haus/ (seit 0.9.49, Regeln/07)
 
 
@@ -328,6 +329,7 @@ function by_vorgaben()
         'ansage_kabel_vergessen' => 1,
         'tts'          => ansage_werk_block(),     // Stamm 1.3.2: ab Werk an, nur fuer einen nie gespeicherten Block
         'ansage_regeln' => ansage_regeln_vorgaben(),
+        'schaubild'       => schaubild_vorgaben(),
         'ansage_token_herkunft' => array(),
     );
 }
@@ -3229,13 +3231,6 @@ function by_tts_lage($neu = null)
     return $e;
 }
 
-/** Frage 46: die Namen, die zuletzt im Block tts verworfen wurden - nur Namen, nie Werte (Huelle um by_tts_lage()). */
-function by_tts_verworfen()
-{
-    $e = by_tts_lage();
-    return $e['verworfen'];
-}
-
 /* Fragen 55-59 (Entscheidung des Hausherrn 18.11.2026): unbekannte Eintraege im Block tts verwerfen, den Block pruefen
  * und melden - mit dem Sprachmodul ab 1.4.4 (ansage_block_pruefen(), ansage_block_meldungen()). Bis dahin stand das
  * Verwerfen wortgleich in sieben Linien. Frage 81: nach der Modulregel nur mit function_exists(); ist in diesem Prozess
@@ -3635,7 +3630,7 @@ function by_sicherung_beschreibung()
     $vorgaben = by_vorgaben();
     $schluessel = array();
     foreach (array_keys($vorgaben) as $k) {
-        if (in_array($k, array('tts', 'ansage_regeln', 'ansage_token_herkunft'), true)) {
+        if (in_array($k, array('tts', 'ansage_regeln', 'ansage_token_herkunft', 'schaubild'), true)) {
             continue;
         }
         $schluessel[$k] = array(
@@ -3689,6 +3684,7 @@ function by_sicherung_beschreibung()
             $schluessel[$k]['fehlt'] = 'behalten';
         }
     }
+    $schluessel['schaubild'] = schaubild_sicherung_knoten(array('t' => 'by_t'));
     $schluessel['zugang'] = sicherung_block(array('benutzer', 'passwort', 'pin', 'land'), array(
         'benutzer' => array('fehlt' => 'behalten'), 'passwort' => array('fehlt' => 'behalten'),
         'pin' => array('fehlt' => 'behalten'), 'land' => array('fehlt' => 'behalten')));

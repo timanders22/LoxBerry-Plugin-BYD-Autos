@@ -5049,9 +5049,16 @@ async def warteschlange(client, fahrzeuge: dict, cfg: dict, z: dict,
         b = json_lesen(datei)
         kennung = datei.stem
         try:
-            datei.unlink()
+            mtime = int(datei.stat().st_mtime)
         except OSError:
-            pass
+            mtime = 0
+        try:
+            datei.unlink()
+        except OSError as err:
+            melde_gebremst("befehl_entnehmen",
+                           "Befehl %s: die Datei liess sich nicht aus der Warteschlange "
+                           "nehmen (%s) - er wird hier nicht ausgefuehrt." % (kennung, err), 60)
+            continue
         if not b:
             antwort_schreiben(kennung, 0, "Befehlsdatei war leer oder unlesbar.")
             continue
@@ -5061,11 +5068,9 @@ async def warteschlange(client, fahrzeuge: dict, cfg: dict, z: dict,
                               "ausgefuehrt; mehr laesst das Plugin je Takt nicht zu."
                               % BEFEHLE_JE_LAUF)
             continue
-        # Das Alter nur pruefen, wenn ein Zeitstempel da ist. Fehlt er, ist
-        # der Befehl von Hand oder aus einer aelteren Fassung - dann wird er
-        # ausgefuehrt, statt ihn wegen einer fehlenden Angabe zu verwerfen.
-        alter = jetzt - int(b.get("ts") or 0)
-        if b.get("ts") and alter > BEFEHL_HOECHSTALTER:
+        # Ohne Zeitstempel zaehlt die Aenderungszeit der Datei.
+        alter = int(time.time()) - (ganz(b.get("ts"), 0) or mtime)
+        if not -5 <= alter <= BEFEHL_HOECHSTALTER:
             antwort_schreiben(kennung, 0,
                               "Abgewiesen: der Befehl ist %d s alt (erlaubt sind "
                               "%d). Ein Schaltbefehl an ein Auto ist eine Absicht "
