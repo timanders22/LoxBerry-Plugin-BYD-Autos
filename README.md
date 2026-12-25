@@ -1,6 +1,6 @@
 # LoxBerry-Plugin: BYD Autos
 
-Version 0.9.55
+Version 0.9.56
 
 Bindet **Fahrzeuge von BYD** über das BYD-Konto an Loxone an: Ladezustand,
 Kilometerstand, Reichweite, Ladezustand des Steckers, Restladezeit,
@@ -40,6 +40,10 @@ schreibenden Befehl.
 > gesperrt, und deshalb trägt die Feldtabelle im Reiter *Einbindung in Loxone*
 > eine Spalte **Herkunft**. Ein Feld, das niemand gemessen hat, darf nicht
 > aussehen wie eines, das jemand gemessen hat.
+
+## Neu in 0.9.56
+
+- **Berichtigt:** Im Reiter *Test* war die Zeile „Trägt jedes Formular seine Marke …?“ rot, obwohl jedes Formular eine trägt. Die Zählung übersah Marken mit Ziffern.
 
 ## Neu in 0.9.55
 

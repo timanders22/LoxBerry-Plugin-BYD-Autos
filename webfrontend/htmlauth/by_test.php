@@ -224,7 +224,7 @@ function by_formularliste()
     if (!preg_match('/\$by_formulare\s*=\s*array\((.*?)\);/s', $t, $m)) {
         return null;
     }
-    preg_match_all("/'([a-z_]+)'/", $m[1], $x);
+    preg_match_all("/'([a-z0-9_]+)'/", $m[1], $x);
     return $x[1] ? $x[1] : null;
 }
 
@@ -603,7 +603,8 @@ function by_pruefungen()
      * Gezaehlt wird ohne Kommentare - aus demselben Grund wie bei den
      * Auswahlfeldern eine Pruefung weiter oben. */
     $anz_form = preg_match_all('/<form\b/', $ohne);
-    preg_match_all('/name="formular"\s+value="([a-z_]+)"/', $ohne, $mf);
+    preg_match_all('/<form\b.*?<\/form>/s', $ohne, $je);
+    preg_match_all('/name="formular"\s+value="([a-z0-9_]+)"/', implode("\n", $je[0]), $mf);
     $marken = array_values(array_unique($mf[1]));
     $liste = by_formularliste();
     $fremd = ($liste === null) ? array() : array_values(array_diff($marken, $liste));
