@@ -4590,6 +4590,7 @@ function by_gesund_urteil(array $f)
     $f += array('eingerichtet' => false, 'soll' => false, 'pid' => 0, 'start_alter_s' => -1, 'leben_alter_s' => -1,
                 'takt_s' => 300, 'erfolg_alter_s' => -1, 'fehler_folge' => 0, 'fahrzeuge' => 0, 'mqtt_ein' => false,
                 'gateway' => array(), 'broker_fehler' => null, 'v2' => array(null, ''), 'bruecke_soll' => false,
+                'konto_leer' => false, 'bekannt' => false, 'leer_alter_s' => -1,
                 'bruecke_laeuft' => null);
     if (!$f['eingerichtet']) {
         return array(6, 'nicht eingerichtet - Zugangsdaten im Reiter Einstellungen eintragen');
@@ -4627,7 +4628,19 @@ function by_gesund_urteil(array $f)
     $e_eff = $seit_start ? $s0 : $e;
     $folge = (int) $f['fehler_folge'] > 0 ? sprintf(' (%d Fehlversuche in Folge)', (int) $f['fehler_folge']) : '';
     $satz = $seit_start ? 'seit dem Start vor %d min kein gelungener Abruf' : 'letzter gelungener Abruf vor %d min';
-    if ($e_eff < 0) {
+    $nie = $pid > 0 && (int) $f['fahrzeuge'] === 0 && !$f['bekannt'];
+    $leer = $nie && $f['konto_leer'];
+    $eben = $nie && !$leer && $f['leer_alter_s'] >= 0 && $f['leer_alter_s'] <= max(10800, 6 * $takt);
+    if ($f['konto_leer'] && $f['bekannt']) {
+        $folge .= ' - das Konto fuehrt kein Fahrzeug mehr';
+    }
+    if ($leer) {
+        $setze(4, 'Anmeldung in Ordnung, aber das Konto fuehrt kein Fahrzeug - Fahrzeug in der App des Herstellers '
+            . 'hinzufuegen oder den Abrufdienst im Reiter Einstellungen anhalten');
+    } elseif ($eben) {
+        $setze(4, sprintf('bei der letzten Antwort vor %d min kein Fahrzeug im Konto, seither kein gelungener Abruf',
+            (int) round($f['leer_alter_s'] / 60)));
+    } elseif ($e_eff < 0) {
         $setze(4, 'noch kein gelungener Abruf' . $folge);
     } elseif ($e_eff > max(3600, 6 * $takt)) {
         $setze(3, sprintf($satz, (int) round($e_eff / 60)) . $folge);
@@ -4645,7 +4658,7 @@ function by_gesund_urteil(array $f)
     if ($f['broker_fehler'] === true) {
         $setze(4, 'keine Verbindung zum MQTT-Broker - Haus-Themen (Abfahrt, Anwesenheit, Strompreis) kommen nicht an');
     }
-    if (is_array($f['v2']) && isset($f['v2'][0]) && $f['v2'][0] === 0) {
+    if (!$leer && !$eben && is_array($f['v2']) && isset($f['v2'][0]) && $f['v2'][0] === 0) {
         $setze(4, 'Gateway V2: ' . (isset($f['v2'][1]) ? (string) $f['v2'][1] : ''));
     }
     if ($f['bruecke_soll'] && $f['bruecke_laeuft'] === false) {
@@ -4700,6 +4713,10 @@ function by_gesund_fakten(array $cfg)
     $f['fahrzeuge'] = isset($lox['fahrzeuge']) && is_array($lox['fahrzeuge']) ? count($lox['fahrzeuge']) : 0;
     $f['fehler_folge'] = ($zu_frisch && isset($zu['fehler_folge']) && is_numeric($zu['fehler_folge']))
         ? (int) $zu['fehler_folge'] : 0;
+    $f['bekannt'] = (bool) ((json_decode((string) @file_get_contents($p['datadir'] . '/merker.json'), true))['nummern'] ?? array());
+    $lt = isset($zu['konto_leer_ts']) && is_numeric($zu['konto_leer_ts']) ? (int) $zu['konto_leer_ts'] : 0;
+    $f['leer_alter_s'] = $lt > 0 && $lt <= $jetzt ? $jetzt - $lt : -1;
+    $f['konto_leer'] = $zu_frisch && !empty($zu['konto_leer']);
     $f['mqtt_ein'] = !empty($cfg['mqtt_ein']);
     $f['gateway'] = by_mqtt_zustand();
     $f['broker_fehler'] = null;

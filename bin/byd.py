@@ -5325,12 +5325,15 @@ def zustand_schreiben(**felder) -> None:
 # ---------------------------------------------------------------------------
 # Ein Abruf
 # ---------------------------------------------------------------------------
+KONTO_LEER = "Das BYD-Konto fuehrt kein Fahrzeug."
+
+
 async def einmal_abrufen(client, cfg: dict, merker: dict = None) -> tuple[dict, str, dict]:
     """Rueckgabe: (Fahrzeuge, Fehlertext, Rohdaten)."""
     roh_alle: dict = {}
     liste = await client.get_vehicles()
     if not liste:
-        return ({}, "Das BYD-Konto fuehrt kein Fahrzeug.", roh_alle)
+        return ({}, KONTO_LEER, roh_alle)
 
     fahrzeuge: dict = {}
 
@@ -5519,6 +5522,7 @@ async def dienst_lauf(einmal: bool) -> int:
             # bei der Klasse Horcher, Punkt 3.
             horcher.sicherstellen(horcher_themen(cfg))
             ok = 0
+            konto_leer = 0
             fehler = ""
             fahrzeuge: dict = {}
             try:
@@ -5533,6 +5537,7 @@ async def dienst_lauf(einmal: bool) -> int:
                                    0o600)
                 ok = 1 if fahrzeuge and any(f.get("ok") for f in fahrzeuge.values()) else 0
                 fehler_folge = 0 if ok else fehler_folge + 1
+                konto_leer = 1 if fehler == KONTO_LEER else 0
             except Exception as err:  # noqa: BLE001
                 fehler = fehlertext(err)
                 fehler_folge += 1
@@ -5587,6 +5592,8 @@ async def dienst_lauf(einmal: bool) -> int:
                 weg_gemeldet.update(weg)
             zustand_schreiben(haus_bereiche=list(_haus_bereiche().HB_BEREICHE),   # 0.9.49
                               ok=ok, fehler=fehler, fehler_folge=fehler_folge,
+                              konto_leer=konto_leer,
+                              **({"konto_leer_ts": int(time.time())} if konto_leer else {}),
                               pid=os.getpid(), intervall=cfg["intervall"],
                               anzahl_fahrzeuge=len(stand["fahrzeuge"]),
                               konfiguration=bericht,

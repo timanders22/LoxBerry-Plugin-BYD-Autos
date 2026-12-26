@@ -19,6 +19,7 @@
  *   - Lebenszeichen aelter als max(10 min, 3 x Takt) -> 3;
  *   - letzter gelungener Abruf aelter als max(15 min, 3 x Takt) -> 4, als max(1 h, 6 x Takt) -> 3; nach einem
  *     Neustart zaehlt die Zeit seit dem Start;
+ *   - Konto antwortet ohne Fahrzeug, und nie war eines bekannt -> 4 ohne Haken-Zeile, auch noch max(3 h, 6 x Takt) danach;
  *   - MQTT an, aber kein Gateway mit UDP-Eingang oder kein Autostart -> 4; der Dienst meldet keine Verbindung
  *     zum Broker (Haus-Themen) -> 4; Gateway V2: Haken fehlen -> 4; Befehle ueber MQTT an, Bruecke steht -> 4.
  * Der Text nennt keine Zugangsdaten, VIN, Kennzeichen oder Fahrzeugnamen.
