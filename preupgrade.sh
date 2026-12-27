@@ -22,6 +22,8 @@
 # [upgrade_daten] upgrade_daten.sh (neben diesem Skript) den ganzen Datenordner.
 UPGD_ORDNER="$3"; UPGD_WURZEL="$5"
 [ -f "$(dirname "$0")/upgrade_daten.sh" ] || { echo "<FAIL> Der Baustein upgrade_daten.sh fehlt neben $(basename "$0") - das Paket ist unvollstaendig, nichts angefasst."; exit 2; }
+# [upgrade_daten] Einstellungen und Dienstmerker festhalten; nach einem abgebrochenen Update zuerst dessen Stand herstellen.
+. "$(dirname "$0")/upgrade_daten.sh" && upgrade_daten_anfang "$UPGD_ORDNER" "$UPGD_WURZEL" "$(dirname "$0")"
 
 ARGV3=$3
 ARGV5=$5
@@ -192,6 +194,7 @@ zs_schluss() {   # Fehlschlag gesammelt: Marke weg, Abbruch vor purge_installati
     echo "<FAIL> Die bisherige Fassung bleibt installiert. Bitte Platz und Rechte unter config/plugins und data/plugins pruefen."
     [ "$VORHER_MARKE" = 1 ] || rm -f "$MARKE" 2>/dev/null
     [ "$LIEF_JETZT" = "1" ] && [ -x "$PBIN/dienst.sh" ] && "$PBIN/dienst.sh" start >/dev/null 2>&1
+    [ ! -f "$PDATA/soll_laufen" ] || rm -f "$MERKER"
     exit 2
 }
 
@@ -247,6 +250,12 @@ if [ -x "$PBIN/dienst.sh" ] && "$PBIN/dienst.sh" status >/dev/null 2>&1; then
     LIEF_JETZT=1
     touch "$MERKER"
     echo "<INFO> Der Dienst laeuft - er wird nach dem Update wieder gestartet."
+elif [ -f "$PDATA/soll_laufen" ]; then
+    touch "$MERKER"
+    echo "<INFO> Der Dienst laeuft nicht, ist aber eingeschaltet - er wird nach dem Update gestartet."
+elif [ -f "$MERKER" ] && [ -n "${upgd_heil:-}" ]; then
+    rm -f "$MERKER"
+    echo "<INFO> Der Dienst wurde seit dem abgebrochenen Update angehalten - er bleibt aus."
 elif [ -f "$MERKER" ]; then
     echo "<INFO> Der Dienst laeuft nicht, aber der Merker eines frueheren, nicht zu"
     echo "<INFO> Ende gebrachten Updates liegt noch: der Dienst lief davor und wird"
@@ -271,7 +280,9 @@ fi
 # einem frueheren Lauf, stand "Laufender Dienst angehalten.", ohne dass einer
 # lief (gemessen, Installer-Pruefer Fall P2).
 if [ -x "$PBIN/dienst.sh" ]; then
+    GESCHEITERT=$(cat "$PDATA/start_gescheitert" 2>/dev/null)
     "$PBIN/dienst.sh" stop >/dev/null 2>&1
+    [ -z "$GESCHEITERT" ] || echo "$GESCHEITERT" > "$PDATA/start_gescheitert"
     if [ "$LIEF_JETZT" = "1" ]; then
         if "$PBIN/dienst.sh" status >/dev/null 2>&1; then
             echo "<WARNING> Der Dienst liess sich nicht anhalten - er laeuft noch."
@@ -353,7 +364,7 @@ if [ -d "$VERLAUF" ] && [ -n "$(ls -A "$VERLAUF" 2>/dev/null)" ]; then
         # Abgewiesen statt geraten: ohne tar wird nichts gesichert, und der
         # Anwender erfaehrt es, statt die Liste stillschweigend zu verlieren.
         echo "<INFO> tar ist nicht vorhanden - die Ladehistorie konnte NICHT"
-        echo "<INFO> gesichert werden und geht bei diesem Update verloren."
+        echo "<INFO> gesichert werden. Das Update wird deshalb abgebrochen."
         ZS_FEHL="$ZS_FEHL Ladehistorie"
         by_bleibt
     else
@@ -365,7 +376,7 @@ if [ -d "$VERLAUF" ] && [ -n "$(ls -A "$VERLAUF" 2>/dev/null)" ]; then
         SOLL_N=$(find "$VERLAUF" -type f 2>/dev/null | wc -l | tr -d ' ')
         if [ "$KB" -gt 20480 ]; then
             echo "<INFO> Der Ordner verlauf/ ist ${KB} kB gross - das ist mehr als"
-            echo "<INFO> erwartet. Er wird NICHT gesichert; bitte von Hand kopieren."
+            echo "<INFO> erwartet. Er kommt nur in die Sicherung des ganzen Datenordners."
             by_bleibt
         elif ( umask 077; tar -cf "$NEU" -C "$PDATA" verlauf ) 2>/dev/null \
              && tar -tf "$NEU" >/dev/null 2>&1 \
@@ -382,8 +393,7 @@ if [ -d "$VERLAUF" ] && [ -n "$(ls -A "$VERLAUF" 2>/dev/null)" ]; then
                 echo "<WARNING> Die Ladehistorie liess sich nicht neu sichern."
                 by_bleibt
             else
-                echo "<INFO> Die Ladehistorie liess sich nicht sichern; sie geht bei"
-                echo "<INFO> diesem Update verloren."
+                echo "<WARNING> Die Ladehistorie liess sich nicht sichern."
             fi
         fi
     fi
@@ -454,8 +464,7 @@ if [ -n "$BY_DLISTE" ]; then
         if [ -f "$DSICHERUNG" ]; then
             echo "<WARNING> Die Laufzeitdaten liessen sich nicht neu sichern; die vorhandene Sicherung bleibt: $DSICHERUNG"
         else
-            echo "<WARNING> Die Laufzeitdaten (Merker, Anmeldesperre, offene Ladung) liessen sich nicht sichern;"
-            echo "<WARNING> sie gehen bei diesem Update verloren."
+            echo "<WARNING> Die Laufzeitdaten (Merker, Anmeldesperre, offene Ladung) liessen sich nicht sichern."
         fi
     fi
 elif [ -f "$DSICHERUNG" ] && [ "$VORHER_MARKE" = "1" ]; then
@@ -504,6 +513,7 @@ upgd_bei_fehler() {
             return 1
         fi
     fi
+    [ ! -f "$PDATA/soll_laufen" ] || rm -f "$MERKER"
     return 0
 }
 # befehle/ und antworten/ ueberleben das Update bewusst nicht: die Befehlsbruecke legt befehle/ samt

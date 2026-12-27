@@ -1256,6 +1256,11 @@ def anmeldung_gelungen() -> None:
 # Massgeblich ist Gatewayautostart - der Schluessel heisst genau so, nicht
 # "Autostart" (fuenf Plugins des Bestands haben das falsch gehabt).
 # ---------------------------------------------------------------------------
+def by_autostart(w):
+    return w is None or str(w).strip().lower() in ("", "1", "true", "yes", "on", "enabled", "enable", "check",
+                                                   "checked", "select", "selected")
+
+
 def mqtt_zustand() -> dict:
     gen = json_lesen(LBHOME / "config" / "system" / "general.json")
     m = gen.get("Mqtt") or gen.get("mqtt") or {}
@@ -1267,7 +1272,7 @@ def mqtt_zustand() -> dict:
         udp = 0
     return {
         "gefunden": bool(m),
-        "autostart": 1 if str(autostart) in ("1", "true", "True") else 0,
+        "autostart": 1 if m and by_autostart(autostart) else 0,
         "udpport": udp,
         "broker": str(m.get("Brokerhost", m.get("brokerhost", ""))),
         "brokerport": str(m.get("Brokerport", m.get("brokerport", ""))),

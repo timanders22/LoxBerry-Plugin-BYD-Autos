@@ -116,6 +116,8 @@ if (by_upgrade_laeuft()) {
     exit;
 }
 
+by_zugang_heilen();
+
 /**
  * Die Reiter - EINE Quelle fuer Positivliste, Leiste und Bereiche.
  *

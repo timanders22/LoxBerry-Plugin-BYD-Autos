@@ -149,7 +149,7 @@ if [ -f "$MARKE" ]; then
         ''|*[!0-9]*|0)   # 1.0.1: leere oder ungueltige Uhr - Marke gilt, geschlossen ausfallen (B3)
             echo "Aktualisierung im Gang - die Befehlsbruecke startet danach."; exit 0 ;;
     esac
-    if [ "$seit" -le "$jetzt" ] && [ $((jetzt - seit)) -lt 3600 ]; then
+    if [ "$seit" -le $((jetzt + 300)) ] && [ $((jetzt - seit)) -lt 3600 ]; then
         echo "Aktualisierung im Gang - die Befehlsbruecke startet danach."; exit 0
     fi
 fi

@@ -236,6 +236,11 @@ for f in byd.json zugang.json; do
     fi
 done
 chmod 600 "$PCONFIG/zugang.json"
+# Eine Zweitschrift aus lauter leeren Werten hielte der Healthcheck fuer verlorene Zugangsdaten.
+ZWZ="$BASE/config/plugins/$PFOLDER.backup.zugang.json"
+if [ -f "$ZWZ" ] && tr -d ' \t\r\n' < "$ZWZ" | grep -Eq '^\{("[a-z_]+":"",?|"land":"[A-Z]*",?)+\}$'; then
+    rm -f "$ZWZ"
+fi
 
 # ---------- Ladehistorie zurueckspielen ----------
 # preupgrade.sh hat data/plugins/<ordner>/verlauf/ neben den Konfigordner

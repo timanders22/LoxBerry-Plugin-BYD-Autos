@@ -69,9 +69,10 @@
  *
  * 1.0.5, Tabellenfassung bleibt 1: der Dienst haelt jede Quittung im Befehlsband des Schaubilds fest (schaubild.php,
  *   nur wenn die Linie das Modul laedt). Texte stehen dort ohne Inhalt. Selbsttest: zwei Faelle mehr.
+ * 1.0.6, Tabellenfassung bleibt 1: die Upgrade-Marke gilt auch, wenn sie bis 300 s voraus liegt. Selbsttest: ein Fall mehr.
  */
 
-define('BB_FASSUNG', '1.0.5');
+define('BB_FASSUNG', '1.0.6');
 define('BB_ZUORDNUNG_FASSUNG', 1);
 define('BB_SPERRE_VORGABE', 60);
 define('BB_SPERRE_MAX', 3600);
@@ -1112,8 +1113,8 @@ function bb_zustand_lesen()
 }
 
 /**
- * Upgrade-Marke: gilt, wenn sie hoechstens BB_MARKE_GILT alt ist. Unlesbar oder aus der Zukunft: gilt
- * nicht (Hausregel Regeln/06). 1.0.1: ist die Uhr leer oder ungueltig ($jetzt nur fuer den Selbsttest),
+ * Upgrade-Marke: gilt, wenn sie hoechstens BB_MARKE_GILT alt ist. Unlesbar oder mehr als 300 s aus der
+ * Zukunft: gilt nicht (Hausregel Regeln/06). 1.0.1: ist die Uhr leer oder ungueltig ($jetzt nur fuer den Selbsttest),
  * gilt eine vorhandene Marke - geschlossen ausfallen, nicht starten (B3).
  */
 function bb_marke_liegt(array $p, $jetzt = null)
@@ -1124,7 +1125,7 @@ function bb_marke_liegt(array $p, $jetzt = null)
     $t = trim((string) @file_get_contents($p['marke']));
     if (!preg_match('/^[0-9]{1,12}\z/', $t)) { return false; }
     $t = (int) $t;
-    return $t <= $jetzt && $jetzt - $t < BB_MARKE_GILT;
+    return $t <= $jetzt + 300 && $jetzt - $t < BB_MARKE_GILT;
 }
 
 /** befehlsbruecke.sh aufrufen; Rueckgabe array(rc, Ausgabe). */
@@ -1788,6 +1789,7 @@ function bb_selbsttest()
     @file_put_contents($mk['marke'], "1999999000\n");
     $pruef(bb_marke_liegt($mk, 2000000000), 'Marke frisch: gilt');
     $pruef(!bb_marke_liegt($mk, 1999998000), 'Marke aus der Zukunft: gilt nicht (Hausregel)');
+    $pruef(bb_marke_liegt($mk, 1999998700), 'Marke 300 s voraus, die Uhr sprang zurueck: gilt');
     $pruef(!bb_marke_liegt($mk, 2000000000 + 3600), 'Marke alt: gilt nicht');
     $pruef(bb_marke_liegt($mk, 0) && bb_marke_liegt($mk, -5) && bb_marke_liegt($mk, ''), 'leere/ungueltige Uhr: Marke gilt (nicht starten)');
     @file_put_contents($mk['marke'], "kaputt\n");

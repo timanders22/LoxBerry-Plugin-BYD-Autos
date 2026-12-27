@@ -113,6 +113,8 @@ PLOG="$LBHOMEDIR/log/plugins/$PNAME"
 PCONFIG="$LBHOMEDIR/config/plugins/$PNAME"
 PID="$PDATA/dienst.pid"
 SOLL="$PDATA/soll_laufen"
+# Merker des gescheiterten Starts (Unixzeit) fuer Healthcheck und Reiter Test.
+GESCHEITERT="$PDATA/start_gescheitert"
 # Die Marke der laufenden Aktualisierung. Sie liegt NEBEN dem Datenordner:
 # purge_installation loescht den Ordner selbst, eine Marke darin waere genau
 # in der Lage fort, fuer die es sie gibt (Regeln/06).
@@ -289,6 +291,11 @@ upgrade_laeuft() {
     [ "$ALTER" -gt -300 ] && [ "$ALTER" -lt 3600 ]
 }
 
+start_gescheitert() {
+    mkdir -p "$PDATA" 2>/dev/null
+    { date +%s > "$GESCHEITERT"; } 2>/dev/null
+}
+
 starten() {
     # C1: ein Start zur Zeit. Gesperrt wird auf diesem Skript selbst, es muss
     # nichts angelegt werden. Der Dienst bekommt den Griff NICHT vererbt
@@ -308,15 +315,16 @@ starten() {
     # Waechter seinen Fehlversuchszaehler hochzaehlen und danach eine halbe
     # Stunde bremsen, ausgerechnet nach dem Update.
     if upgrade_laeuft; then
-        echo "Start uebersprungen: eine Aktualisierung dieses Plugins laeuft."
-        echo "        Der Dienst wird am Ende der Installation gestartet."
+        echo "Eine Aktualisierung dieses Plugins laeuft - jetzt wird nichts gestartet. Lief der Dienst vorher und wurde er seitdem nicht angehalten, startet ihn die Installation am Ende selbst; sonst danach erneut starten."
         return 0
     fi
     if P=$(dienst_pid); then
+        rm -f "$GESCHEITERT" "$PDATA.upgrade_anfang/merker/"*
         echo "laeuft bereits (PID $P)"
         return 0
     fi
     if [ ! -x "$PY" ]; then
+        start_gescheitert
         echo "FEHLER: virtuelle Python-Umgebung fehlt ($PY). Plugin neu installieren."
         return 1
     fi
@@ -361,6 +369,7 @@ starten() {
         # findet den Merker, versucht es jede Minute erneut, und die
         # Oberflaeche zeigt trotzdem "gestoppt".
         touch "$SOLL"
+        rm -f "$GESCHEITERT" "$PDATA.upgrade_anfang/merker/"*
         echo "gestartet (PID $NEU)"
         return 0
     fi
@@ -369,12 +378,15 @@ starten() {
     # kommt zurueck in die PID-Datei, die eben ueberschrieben wurde.
     if ANDERER=$(dienst_pid) && [ "$ANDERER" != "$NEU" ]; then
         echo "$ANDERER" > "$PID"
+        rm -f "$GESCHEITERT" "$PDATA.upgrade_anfang/merker/"*
         echo "laeuft bereits (PID $ANDERER)"
         return 0
     fi
     if anmeldung_gesperrt; then
         echo "FEHLER: Die Anmeldung bei BYD wurde abgewiesen, die Anmeldesperre gilt jetzt."
         echo "        Im Reiter Einstellungen das Passwort neu eintragen und speichern."
+    else
+        start_gescheitert
     fi
     echo "FEHLER: Start fehlgeschlagen. Die letzten Zeilen der Startdatei:"
     tail -n 5 "$STARTLOG" 2>/dev/null | sed 's/^/        /'
@@ -385,7 +397,8 @@ starten() {
 }
 
 anhalten() {
-    rm -f "$SOLL"
+    rm -f "$SOLL" "$GESCHEITERT"
+    [ -n "${UPGD_LAEUFT:-}" ] || rm -f "$PDATA.upgrade_anfang/merker/"* "$PDATA.upgrade_daten/daten/soll_laufen" "$PCONFIG.lief_vorher"
     # C1: ALLE eigenen Dienste, nicht nur den aus der PID-Datei, und gemeldet
     # wird nur, was geschah - nachgesehen, nicht angenommen.
     LISTE=$(dienste_suchen)
@@ -420,7 +433,12 @@ anhalten() {
 case "$1" in
     start)   starten ;;
     stop)    anhalten ;;
-    restart) anhalten; sleep 1; starten ;;
+    restart)
+        if upgrade_laeuft; then
+            echo "Eine Aktualisierung dieses Plugins laeuft - der Dienst wurde nicht angefasst. Lief er vorher und wurde er seitdem nicht angehalten, startet ihn die Installation am Ende selbst; sonst danach erneut starten."
+            exit 0
+        fi
+        anhalten; sleep 1; starten ;;
     status)
         if P=$(dienst_pid); then
             echo "laeuft $P"
@@ -484,6 +502,8 @@ case "$1" in
                 # Neustart (Fall Q2; Begruendung bei arbeitet()).
                 case "$JETZT" in ''|*[!0-9]*) exit 0 ;; esac
                 if [ $((JETZT - LETZT)) -lt 1800 ]; then
+                    # Der haengende Dienst wurde eben angehalten und startet nicht neu.
+                    [ -f "$SOLL" ] || start_gescheitert
                     exit 0
                 fi
             fi
