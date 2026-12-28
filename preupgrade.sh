@@ -433,7 +433,6 @@ fi
 #   befehlsbremse.json      PIN-Fehlschlaege und Befehle je Stunde (C5) - sonst begaenne die Zaehlung neu
 #   ladung_mitschrift.json  die offene Mitschrift einer laufenden Ladung (Ladekosten)
 #   ladekosten.json         Kosten und Preis der letzten Ladung (retained Thema bis zur naechsten Ladung)
-#   ansage_sperre.json      Wiederholsperre der Ansagen und Signal-Nachrichten (soll einen Neustart ueberstehen)
 # Bewusst NICHT: loxone.json, cache.json, zustand.json, rohdaten.json, felder_zeit (entstehen beim naechsten Abruf),
 # preisempfehlung.json (Anzeige, rechnet der Dienst neu), dienst.pid, soll_laufen (dafuer .lief_vorher),
 # .waechter_* und .verlauf_ts_* (Laufzeit des alten Prozesses; ein frisch installierter Dienst bekommt frische
@@ -447,7 +446,7 @@ DSICHERUNG="$BASE/config/plugins/$PFOLDER.backup.daten.tar"
 DNEU="$DSICHERUNG.neu"
 rm -f "$DNEU" 2>/dev/null
 BY_DLISTE=""
-for f in merker.json anmeldung.json befehlsbremse.json ladung_mitschrift.json ladekosten.json ansage_sperre.json; do
+for f in merker.json anmeldung.json befehlsbremse.json ladung_mitschrift.json ladekosten.json; do
     [ -f "$PDATA/$f" ] && [ ! -L "$PDATA/$f" ] && BY_DLISTE="$BY_DLISTE $f"
 done
 if [ -n "$BY_DLISTE" ]; then

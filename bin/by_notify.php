@@ -107,10 +107,16 @@ if (!function_exists('notify_ext')) {
     fwrite(STDERR, "notify_ext() steht in dieser LoxBerry-Fassung nicht bereit.\n");
     exit(1);
 }
-notify_ext(array(
+require_once $by_n_home . '/webfrontend/html/plugins/' . $by_n_paket . '/meldung.php';
+echo "ABLEGEN\n";     // bricht der Dienst danach ab, gilt sie als abgelegt
+flush();
+if (!meld_glocke(array(
     'PACKAGE'  => $by_n_paket,
     'NAME'     => 'BYD Autos',
     'MESSAGE'  => $by_n_text,
     'SEVERITY' => $by_n_schwere,
-));
+))) {
+    fwrite(STDERR, "Der Webserver des LoxBerry hat die Benachrichtigung nicht angenommen.\n");
+    exit(1);
+}
 exit(0);

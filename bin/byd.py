@@ -53,6 +53,7 @@ import inspect
 import json
 import logging
 import math
+import meld_merker
 import os
 import re
 import signal
@@ -986,7 +987,7 @@ def melde_gebremst(schluessel: str, text: str, sekunden: int = 3600) -> None:
     elif _LOG_GESEHEN:
         _LETZTE_MELDUNG.clear()
         _LOG_GESEHEN = False
-    if jetzt - _LETZTE_MELDUNG.get(schluessel, 0) >= sekunden:
+    if not 0 <= jetzt - _LETZTE_MELDUNG.get(schluessel, 0) < sekunden:
         _LETZTE_MELDUNG[schluessel] = jetzt
         _LOG.warning(text)
 
@@ -1039,6 +1040,29 @@ def json_schreiben(pfad: Path, daten, rechte: int | None = None) -> bool:
             pass
         _LOG.error("Datei %s konnte nicht geschrieben werden: %s", pfad, err)
         return False
+
+
+def merker_json(datei: Path) -> dict:
+    """Ein Merker ueber meld_merker.py: Nimmt der Datenordner nichts an, fuehrt der Ersatz in /tmp."""
+    try:
+        d = json.loads(meld_merker.merker_lesen(datei))
+    except ValueError:
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def merker_weg(datei: Path) -> bool:
+    """Gibt es den Merker nicht? Leer oder unlesbar gilt als da: Ein Schutz faellt geschlossen aus. Nur ein leerer Ersatz heisst geloescht."""
+    if meld_merker.merker_lesen(datei):
+        return False
+    try:
+        return os.stat(meld_merker.merker_ersatz(datei)).st_size == 0
+    except OSError:
+        return not os.path.lexists(datei)
+
+
+def merker_json_schreiben(datei: Path, daten: dict) -> None:
+    meld_merker.merker_schreiben(datei, json.dumps(daten), 0o600)
 
 
 def ganz(wert, ersatz: int) -> int:
@@ -1169,8 +1193,13 @@ def anmeldung_lesen() -> dict:
     Rueckgabe {"fehl": [Zeitpunkte der letzten 24 h], "gesperrt": 0|1}. Gehoert
     der Vermerk zu anderen Zugangsdaten (Pruefsumme weicht ab), gilt er nicht.
     Einmal gesperrt bleibt gesperrt, bis neue Zugangsdaten gespeichert sind -
-    auch nach Ablauf der 24 Stunden."""
-    a = json_lesen(DATEI_ANMELDUNG)
+    auch nach Ablauf der 24 Stunden. Ist der Vermerk leer oder unlesbar, gilt
+    die Sperre fuer die jetzigen."""
+    a = merker_json(DATEI_ANMELDUNG)
+    if not isinstance(a.get("zugang"), str) and not merker_weg(DATEI_ANMELDUNG):
+        a = {"zugang": zugang_kennung(), "fehl": [int(time.time())] * ANMELDE_GRENZE, "gesperrt": 1, "gemeldet": 0, "grund": "Vermerk nicht lesbar"}
+        merker_json_schreiben(DATEI_ANMELDUNG, a)
+        _LOG.warning("Der Vermerk der Anmeldesperre ist nicht lesbar; zum Schutz gilt die Sperre.")
     if not a or a.get("zugang") != zugang_kennung():
         return {"fehl": [], "gesperrt": 0, "gemeldet": 0}
     jetzt = time.time()
@@ -1196,9 +1225,9 @@ def anmeldung_abgewiesen(text: str) -> bool:
     # anmeldesperre_melden()).
     if gesperrt and not gemeldet:
         gemeldet = 1 if anmeldesperre_melden() else 0
-    json_schreiben(DATEI_ANMELDUNG, {"zugang": zugang_kennung(), "fehl": fehl,
-                                     "gesperrt": gesperrt, "gemeldet": gemeldet,
-                                     "grund": str(text)[:300]}, 0o600)
+    merker_json_schreiben(DATEI_ANMELDUNG, {"zugang": zugang_kennung(), "fehl": fehl,
+                                            "gesperrt": gesperrt, "gemeldet": gemeldet,
+                                            "grund": str(text)[:300]})
     if gesperrt:
         _LOG.error(ANMELDESPERRE_TEXT)
     else:
@@ -1226,7 +1255,7 @@ def anmeldesperre_melden() -> bool:
     except (OSError, subprocess.SubprocessError) as err:
         _LOG.warning("Anmeldesperre: die Benachrichtigung liess sich nicht ablegen "
                      "(%s).", err)
-        return False
+        return b"ABLEGEN" in (getattr(err, "stdout", None) or b"")
     if e.returncode != 0:
         _LOG.warning("Anmeldesperre: die Benachrichtigung wurde nicht abgelegt "
                      "(Rueckgabe %s): %s", e.returncode,
@@ -1238,10 +1267,7 @@ def anmeldesperre_melden() -> bool:
 
 def anmeldung_gelungen() -> None:
     """Eine angenommene Anmeldung loescht den Vermerk."""
-    try:
-        DATEI_ANMELDUNG.unlink()
-    except OSError:
-        pass
+    meld_merker.merker_schreiben(DATEI_ANMELDUNG, "")
 
 
 # ---------------------------------------------------------------------------
@@ -2847,25 +2873,28 @@ ZUSATZNAMEN = {
 #                  den Ladestand; ob die Ladung am Ziel war, weiss BYD nicht zu
 #                  sagen - die Schnittstelle fuehrt keine Ladegrenze.
 #   ausfall        der dritte gescheiterte Abruf in Folge (dieselbe Grenze wie
-#                  die Bremse), erst nachdem seit dem Start wenigstens einer
-#                  gelungen ist
+#                  die Bremse), erst nachdem wenigstens einer gelungen ist
 # Nicht gebaut: "offen", "Licht", "Klima" - Tueren und Schloss liefert BYD als
 # geraetespezifische Rohwerte (erst am Fahrzeug abzulesen), Licht und
 # Klimatisierung gar nicht.
-# Die erste Beobachtung eines Fahrzeugs nach dem Start setzt nur den
-# Ausgangsstand: ein Neustart spricht nie. Jeder Anlass hat einen eigenen Haken
+# Die erste Beobachtung eines Fahrzeugs ueberhaupt setzt nur den Ausgangsstand;
+# der Stand uebersteht einen Neustart (ansage_lage.json). Jeder Anlass hat einen eigenen Haken
 # (ansage_<anlass>, genau "1" heisst an) und eine Wiederholsperre je Anlass und
-# Fahrzeug (ANSAGE_SPERRE_S), die einen Neustart des Dienstes ueberlebt.
+# Fahrzeug (Ansage: sprachausgabe.php, SignalBot: meldung.php), die einen Neustart
+# des Dienstes ueberlebt. Haelt ein Zustand laenger an, kommt er nach der Sperre.
 # ---------------------------------------------------------------------------
 SKRIPT_ANSAGE = SELF / "by_ansage.php"
-DATEI_ANSAGE_SPERRE = PDATA / "ansage_sperre.json"
 ANSAGE_ANLAESSE = ("laden_fertig", "ausfall", "kabel_vergessen")
-ANSAGE_SPERRE_S = 3600     # nur noch SignalBot: je Ereignis und Fahrzeug einmal je Stunde. Die Ansage regelt der Stamm (Welle S4).
 ANSAGE_FRIST_S = 25        # Bruecke: PHP-Start plus Sprechfrist 20 s (by_ansage_k(); Modul 1.2.1: in jedem Weg, B1)
 ANSAGE_AUSFALL_FOLGE = 3
 _ANSAGE_ZEICHEN = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.:,|/-")
-_ANSAGE_STAND: dict = {}   # je Fahrzeugnummer der zuletzt gesehene Stand - nur im Speicher
+_ANSAGE_STAND: dict = {}   # je Fahrzeugnummer der zuletzt gesehene Stand
 _ANSAGE_DIENST = {"ok_gesehen": False, "fehler_folge": 0}
+ANSAGE_DAUERND = ("ausfall",)     # Zustaende, die anhalten koennen
+_ANSAGE_NOCH: dict = {}       # (Anlass, Fahrzeugnummer) -> [Daten, Beginn, Schritte]: noch nicht hinaus oder ohne Antwort der Bruecke
+ANSAGE_EREIGNIS_S = 3600      # so lange ist ein Ereignis (Ende einer Ladung) noch eine Nachricht
+DATEI_ANSAGE_LAGE = PDATA / "ansage_lage.json"
+DATEI_ANSAGE_HALT = PDATA / "ansage_halt"      # legt "dienst.sh stop" an
 
 
 def ansage_ereignisse(nr: str, f: dict) -> list:
@@ -2890,11 +2919,11 @@ def ansage_ausfall(ok: int, fehler_folge: int) -> bool:
     """Ist das der Abruf, mit dem die Daten als ausgefallen gelten?"""
     d = _ANSAGE_DIENST
     vorher = d["fehler_folge"]
-    d["fehler_folge"] = fehler_folge
+    d["fehler_folge"] = 0 if ok else max(vorher, d.get("vorab", 0) + fehler_folge)
     if ok:
-        d["ok_gesehen"] = True
+        d.update(ok_gesehen=True, vorab=0)
         return False
-    return bool(d["ok_gesehen"]) and vorher < ANSAGE_AUSFALL_FOLGE <= fehler_folge
+    return bool(d["ok_gesehen"]) and vorher < ANSAGE_AUSFALL_FOLGE <= d["fehler_folge"]
 
 
 def _ansage_aus(cfg: dict) -> bool:
@@ -2912,29 +2941,45 @@ def _ansage_aus(cfg: dict) -> bool:
     return isinstance(t, dict) and t.get("mode", "aus") == "aus"
 
 
-def _ansage_sperre(schluessel: str, jetzt: int) -> bool:
-    """Gesperrt? Sonst wird die Sperre gesetzt (und abgelaufene Eintraege fallen weg)."""
-    s = json_lesen(DATEI_ANSAGE_SPERRE)
-    t = s.get(schluessel)
-    if isinstance(t, (int, float)) and not isinstance(t, bool) and 0 <= jetzt - t < ANSAGE_SPERRE_S:
-        return True
-    s = {k: v for k, v in s.items()
-         if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= jetzt - v < ANSAGE_SPERRE_S}
-    s[schluessel] = jetzt
-    json_schreiben(DATEI_ANSAGE_SPERRE, s)
-    return False
+_HOERBAR = {"fuer": None, "bis": 0.0, "an": True}
 
 
-def ansage_senden(anlass: str, nr: str, daten: dict, cfg: dict) -> None:
+def ansage_hoerbar(cfg: dict) -> bool:
+    """Gibt es ein eingerichtetes Sprechziel? Entscheidet das Sprachmodul in der Bruecke; gefragt wird nach einer Aenderung der
+    Einstellungen und sonst alle zehn Minuten. Ohne Antwort gilt die vorige weiter, nach einer Minute wird erneut gefragt."""
+    fuer = json.dumps(cfg, sort_keys=True, default=str)
+    if fuer != _HOERBAR["fuer"] or time.monotonic() >= _HOERBAR["bis"]:
+        an, frist = _HOERBAR["an"], 60
+        try:
+            e = subprocess.run(["php", str(SKRIPT_ANSAGE), PNAME], input=b'{"frage": "hoerbar"}',
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=ANSAGE_FRIST_S, check=False)
+            if b"HOERBAR;AN=" in e.stdout:
+                an, frist = b"HOERBAR;AN=0" not in e.stdout, 600
+        except (OSError, subprocess.SubprocessError):
+            pass
+        _HOERBAR.update(fuer=fuer, bis=time.monotonic() + frist, an=an)
+    return _HOERBAR["an"]
+
+
+def ansage_an(anlass: str, cfg: dict) -> bool:
+    return anlass in ANSAGE_ANLAESSE and str(cfg.get("ansage_" + anlass)).strip() == "1" and not _ansage_aus(cfg) and ansage_hoerbar(cfg)
+
+
+def ansage_gewollt(anlass: str, cfg: dict) -> bool:
+    """Ist fuer diesen Anlass die Ansage oder SignalBot eingeschaltet?"""
+    return ansage_an(anlass, cfg) or signal_an(anlass, cfg)
+
+
+def ansage_senden(anlass: str, nr: str, daten: dict, cfg: dict, seit: int = 0) -> bool:
     """Einen Anlass ueber die Bruecke ansagen. Ins Protokoll kommen Anlass,
     Fahrzeugnummer und das Ergebnis (Stand, Art, HTTP, Zeichenzahl, Kennung) -
-    nie der Text, nie ein Token."""
-    if anlass not in ANSAGE_ANLAESSE or str(cfg.get("ansage_" + anlass)).strip() != "1":
-        return
-    if _ansage_aus(cfg):
-        return
+    nie der Text, nie ein Token. False, wenn die Bruecke nicht geantwortet hat."""
+    if not ansage_an(anlass, cfg):
+        return True
     # Stamm 1.3.2: Sperre, Nachtruhe und Schalter stehen im Stamm; die Bruecke legt nur hin.
     auftrag = {"anlass": anlass, "nr": ganz(nr, 0), "name": str(daten.get("name") or "")}
+    if seit:
+        auftrag["seit"] = seit
     for k in ("soc", "grenze"):
         v = daten.get(k)
         # Nur ein Prozentwert 0..100 reist mit; alles andere gilt als unbekannt.
@@ -2948,7 +2993,7 @@ def ansage_senden(anlass: str, nr: str, daten: dict, cfg: dict) -> None:
     except (OSError, subprocess.SubprocessError) as err:
         melde_gebremst("ansage_ruf", "Ansage %s (Fahrzeug %s): die Bruecke by_ansage.php war "
                                      "nicht aufrufbar (%s)." % (anlass, nr, type(err).__name__), 3600)
-        return
+        return False
     zeilen = e.stdout.decode("ascii", "replace").strip().splitlines()
     zeile = zeilen[-1] if zeilen else ""
     f = {}
@@ -2961,24 +3006,165 @@ def ansage_senden(anlass: str, nr: str, daten: dict, cfg: dict) -> None:
              "Ansage %s (Fahrzeug %s): rc=%d stand=%s art=%s http=%s zeichen=%s kennung=%s",
              anlass, nr, e.returncode, f.get("STAND", "?"), f.get("ART", "?"),
              f.get("HTTP", "?"), f.get("ZEICHEN", "?"), f.get("KENNUNG", "?"))
+    return e.returncode in (0, 2, 3)
+
+
+def ansage_nachholen(anlass: str, nr: str, stand: int, seit: int = 0):
+    """by_meld_nachholen() ueber die Bruecke. WEG: die Wege, auf denen die Stoerung jetzt noch einmal zu legen ist;
+    OFFEN=1: sie wartet auf das Ende einer Sperre oder auf den Broker. None ohne Antwort."""
+    auftrag = {"nachholen": stand, "anlass": anlass, "nr": ganz(nr, 0)}
+    if seit:
+        auftrag["seit"] = seit
+    try:
+        e = subprocess.run(["php", str(SKRIPT_ANSAGE), PNAME], input=json.dumps(auftrag).encode("ascii"),
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=ANSAGE_FRIST_S, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for z in e.stdout.decode("ascii", "replace").splitlines():
+        if z.startswith("NACHHOLEN;"):
+            return dict(t.split("=", 1) for t in z.strip().split(";")[1:] if "=" in t)
+    return None
+
+
+def ansage_lage_uebernehmen() -> None:
+    """Ohne ansage_lage.json (Update von einer aelteren Fassung): War schon einmal ein Abruf gut, und ist der Ausfall schon gemeldet?"""
+    ts = ganz(json_lesen(DATEI_LOXONE).get("ts"), 0)
+    zuletzt = 0
+    for name in ("ansage_regeln.json", "meldung_stand.json"):
+        try:
+            zuletzt = max(zuletzt, int(json.loads(meld_merker.merker_lesen(PDATA / name))["z"]["ausfall|0"]))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            pass
+    _ANSAGE_DIENST.update(ok_gesehen=ts > 0, fehler_folge=ANSAGE_AUSFALL_FOLGE if 0 < ts < zuletzt else 0)
+
+
+def ansage_lage_lesen() -> None:
+    """Einmal je Prozess: der Stand vor dem Neustart. Nach bewusstem Anhalten faellt er still auf "in Ordnung" zurueck."""
+    if _ANSAGE_DIENST.get("geladen"):
+        return
+    _ANSAGE_DIENST["geladen"] = True
+    stand, noch = {}, {}
+    try:
+        lage = json.loads(meld_merker.merker_lesen(DATEI_ANSAGE_LAGE))
+        frisch = abs(time.time() - lage["ts"]) < ANSAGE_EREIGNIS_S
+        stand = {str(n): dict(s) if frisch else dict(s, laedt=None, klima=None) for n, s in lage["stand"].items()}
+        noch = {(a, n): [dict(d), int(seit), str(w)] for a, n, d, seit, w in lage["noch"]}
+        _ANSAGE_DIENST.update(ok_gesehen=bool(lage["ok"]), fehler_folge=int(lage["folge"]), vorab=int(lage["folge"]),
+                              halt=lage.get("halt", 0))      # vorab: Fehlversuche vor dem Neustart
+    except (ValueError, TypeError, KeyError, AttributeError):
+        ansage_lage_uebernehmen()
+    try:
+        halt = DATEI_ANSAGE_HALT.stat().st_mtime_ns
+    except OSError:
+        halt = 0
+    if halt and halt != _ANSAGE_DIENST.get("halt"):
+        _ANSAGE_DIENST["halt"] = halt
+        _ANSAGE_DIENST["fehler_folge"], _ANSAGE_DIENST["vorab"], noch = 0, 0, {}
+        for s in stand.values():
+            s.update(offen=0, licht=0, laedt=None, klima=None)
+        for k in meld_merker.merker_wartet(PDATA):
+            anlass, _, nr = k.partition("|")
+            ansage_nachholen(anlass, nr, 0)
+        try:
+            DATEI_ANSAGE_HALT.unlink()
+        except OSError:
+            pass
+    _ANSAGE_STAND.update(stand)
+    _ANSAGE_NOCH.update(noch)
+
+
+def ansage_lage() -> None:
+    """Was ueber Meldungen entscheidet, uebersteht Neustart, Update und Stromausfall. ts: nur solange ein Ende zu melden waere."""
+    laeuft = any(s.get("laedt") == 1 or s.get("klima") == 1 for s in _ANSAGE_STAND.values())
+    text = json.dumps({"ok": int(_ANSAGE_DIENST["ok_gesehen"]), "folge": min(ANSAGE_AUSFALL_FOLGE, _ANSAGE_DIENST["fehler_folge"]),
+                       "halt": _ANSAGE_DIENST.get("halt", 0), "stand": _ANSAGE_STAND, "ts": int(time.time()) if laeuft else 0,
+                       "noch": [[a, n] + e for (a, n), e in sorted(_ANSAGE_NOCH.items(), key=lambda x: x[0])]},
+                      sort_keys=True, default=str)
+    if text != meld_merker.merker_lesen(DATEI_ANSAGE_LAGE):
+        meld_merker.merker_schreiben(DATEI_ANSAGE_LAGE, text, 0o600)
+
+
+def ansage_vormerken(anlass: str, nr: str, daten: dict) -> None:
+    """Eine neue Meldung; hinaus bringt sie ansage_melden(). Schritte: n fuer das Nachholen anmelden, a Ansage, m SignalBot."""
+    ansage_lage_lesen()
+    _ANSAGE_NOCH[(anlass, str(nr))] = [daten, int(time.time()), ("n" if anlass in ANSAGE_DAUERND else "") + "am"]
+
+
+def ansage_schritt(schritt: str, anlass: str, nr: str, daten: dict, seit: int, cfg: dict) -> bool:
+    """False, wenn die Antwort ausblieb."""
+    if schritt == "n":
+        return ansage_nachholen(anlass, nr, 2, seit) is not None
+    if schritt == "a":
+        return ansage_senden("kabel_vergessen" if anlass == "kabel" else anlass, nr, daten, cfg, seit)
+    text = daten.get("text") or SIGNAL_TEXTE.get(anlass, "").replace("%s", daten.get("name") or "Fahrzeug %s" % nr)
+    return not text or signal_senden(cfg, anlass, nr, text, seit) is not None
+
+
+def ansage_melden(anlass: str, nr: str, da: bool, cfg: dict, daten: dict) -> None:
+    """Hinausbringen, was vorgemerkt ist oder auf das Ende einer Sperre oder auf den Broker wartet; da=False: die Stoerung ist
+    vorbei. Bleibt eine Antwort der Bruecke aus, kommt der Rest im naechsten Takt mit seinem Beginn noch einmal; was seither
+    hinausging, laesst die Bruecke aus."""
+    ansage_lage_lesen()
+    nr = str(nr)
+    s, schluessel = (anlass, nr), "%s|%s" % (anlass, nr)
+    if not da:
+        _ANSAGE_NOCH.pop(s, None)
+    if s not in _ANSAGE_NOCH:
+        wege, _, seit = str(meld_merker.merker_wartet(PDATA).get(schluessel, "")).partition("@")
+        if not wege:
+            return
+        f = ansage_nachholen(anlass, nr, int(da))
+        if f is None:      # hat sie das Wartende noch herausgenommen, fehlt es jetzt
+            weg = set(wege).difference(str(meld_merker.merker_wartet(PDATA).get(schluessel, "")).partition("@")[0])
+        else:
+            weg = f.get("WEG", "")
+        if not da or not weg:
+            return
+        _ANSAGE_NOCH[s] = [daten, ganz(seit, 0), "".join(sorted(weg))]
+        if f is None:
+            ansage_lage()
+            return
+    ansage_lage()
+    daten, seit, schritte = _ANSAGE_NOCH.pop(s)
+    while schritte and ansage_schritt(schritte[0], anlass, nr, daten, seit, cfg):
+        schritte = schritte[1:]
+    if schritte:
+        _ANSAGE_NOCH[s] = [daten, seit, schritte]
+    ansage_lage()
 
 
 def ansagen(cfg: dict, fahrzeuge: dict, ok: int, fehler_folge: int) -> None:
-    """Nach jedem Abruf: Anlaesse erkennen und ansagen."""
-    if ansage_ausfall(ok, fehler_folge):
-        ansage_senden("ausfall", "0", {}, cfg)
-        signal_senden(cfg, "ausfall", "0", SIGNAL_TEXTE["ausfall"])
+    """Nach jedem Abruf: Anlaesse erkennen und ansagen.
+    Ein Zustand, fuer den kein Weg eingeschaltet ist, gilt nach dem Einschalten als neu."""
+    ansage_lage_lesen()
+    stand = 2 if ansage_ausfall(ok, fehler_folge) else int(not ok)
+    if not ansage_gewollt("ausfall", cfg):
+        stand = _ANSAGE_DIENST["fehler_folge"] = 0
+    if stand == 2:
+        ansage_vormerken("ausfall", "0", {})
+    lage = [("ausfall", "0", bool(stand), {})]
     for nr in sorted(fahrzeuge, key=lambda n: ganz(n, 0)):
         f = fahrzeuge[nr]
         # Ein Fahrzeug ohne frischen Stand liefert keinen Wechsel.
         if not isinstance(f, dict) or not f.get("ok"):
             continue
-        for anlass, daten in ansage_ereignisse(nr, f):
-            ansage_senden(anlass, nr, daten, cfg)
-            # Gruppe 42 (E10): dieselben Ereignisse an SignalBot - eine Erkennung fuer beide Wege.
-            if anlass in SIGNAL_TEXTE:
-                wer = str(daten.get("name") or "") or ("Fahrzeug %s" % nr)
-                signal_senden(cfg, anlass, nr, SIGNAL_TEXTE[anlass] % wer)
+        neu = dict(ansage_ereignisse(nr, f))
+        for anlass, daten in neu.items():
+            if ansage_gewollt(anlass, cfg):
+                ansage_vormerken(anlass, nr, daten)
+    for (anlass, nr), noch in _ANSAGE_NOCH.items():
+        if anlass not in ANSAGE_DAUERND and anlass != "kabel":
+            lage.append((anlass, nr, abs(time.time() - noch[1]) < ANSAGE_EREIGNIS_S, {}))
+    for schluessel, wartet in meld_merker.merker_wartet(PDATA).items():      # ein Ereignis, das keinen Broker fand
+        anlass, _, nr = schluessel.partition("|")
+        if anlass in SIGNAL_TEXTE and anlass not in ANSAGE_DAUERND and anlass != "kabel" and (anlass, nr) not in _ANSAGE_NOCH:
+            f = fahrzeuge.get(nr) if isinstance(fahrzeuge.get(nr), dict) else {}
+            lage.append((anlass, nr, abs(time.time() - ganz(str(wartet).partition("@")[2], 0)) < ANSAGE_EREIGNIS_S,
+                         {"name": str(f.get("name") or f.get("modell") or "")[:60]}))
+    ansage_lage()
+    for anlass, nr, da, daten in lage:
+        ansage_melden(anlass, nr, da, cfg, daten)
+    ansage_lage()
 
 
 # ---------------------------------------------------------------------------
@@ -3342,7 +3528,8 @@ def vorklima_takt(horcher, cfg: dict, merker: dict, stand: dict, jetzt: float):
     if aktion == "aufgeben":
         text = "BYD Autos: die Vorklimatisierung fuer Fahrzeug %s ist gescheitert (zwei Versuche)." % nr
         melde_gebremst("vorklima_%s" % m.get("kennung"), text, 86400)
-        signal_senden(cfg, "vorklima", nr, text)
+        ansage_vormerken("vorklima", nr, {"text": text})
+        ansage_melden("vorklima", nr, True, cfg, {})
     return None
 
 
@@ -4069,17 +4256,25 @@ def kabel_entscheiden(f: dict, m: dict, cfg: dict, abfahrt_in, jetzt: float, alt
 
 
 def kabel_takt(horcher, cfg: dict, stand: dict, jetzt: float) -> list:
-    """Je Minute je Fahrzeug die Warnung pruefen. Ohne Haken geschieht nichts. Rueckgabe: die gewarnten Nummern."""
-    if not cfg.get("ansage_kabel_vergessen") and not (cfg.get("signal_ein") and cfg.get("signal_kabel")):
+    """Je Minute je Fahrzeug die Warnung pruefen. Ohne Haken ruht sie, und die Standzeit beginnt
+    danach neu. Rueckgabe: die gewarnten Nummern."""
+    alt = merker_json(DATEI_KABEL)
+    if not ansage_an("kabel_vergessen", cfg) and not signal_an("kabel", cfg):
+        neu = {nr: dict(m, seit=0, gesagt=0) for nr, m in alt.items() if isinstance(m, dict)}
+        if neu != alt:
+            merker_json_schreiben(DATEI_KABEL, neu)
         return []
     fahrzeuge = (stand or {}).get("fahrzeuge") or {}
-    alt = json_lesen(DATEI_KABEL)
     neu = dict(alt)
     in_min = None
     if ganz(cfg.get("kabel_abfahrt_min"), 0) > 0 and cfg.get("abfahrt_ein") and horcher is not None:
         in_min, _h = vorklima_minuten(horcher, cfg, jetzt)
     gewarnt = []
     merk: dict = {}
+    # Was nicht hinausging, alle fuenf Minuten noch einmal, in der Nachtruhe nicht.
+    nachsehen = not 0 <= jetzt - _ANSAGE_DIENST.get("kabel", 0) < 300 and not kabel_nacht(cfg, time.strftime("%H:%M", time.localtime(jetzt)))
+    if nachsehen:
+        _ANSAGE_DIENST["kabel"] = jetzt
 
     def heute():
         # 0.9.48: die Regeln fuer heute hoechstens einmal je Takt, erst wenn ein Fahrzeug sie braucht
@@ -4092,16 +4287,23 @@ def kabel_takt(horcher, cfg: dict, stand: dict, jetzt: float) -> list:
             continue
         faellig, m = kabel_entscheiden(f, alt.get(str(nr)) or {}, cfg, in_min, jetzt, haus_fz_alter(f, stand, jetzt), heute)
         neu[str(nr)] = m
+        if not faellig and not nachsehen:
+            continue
+        soc = haus_fz_zahl(f.get("SOC"))
+        da = bool(m.get("gesagt"))
+        if da and soc == "-":
+            continue
+        name = str(f.get("name") or f.get("modell") or "")[:60]
+        soc = int(round(float(soc))) if da else 0
+        daten = {"name": name, "soc": soc, "text": "%s steht ohne Ladekabel zu Hause, der Akku steht bei %d Prozent." % (
+            name or ("Fahrzeug %s" % nr), soc)}
         if faellig:
             gewarnt.append(str(nr))
-            name = str(f.get("name") or f.get("modell") or "")[:60]
-            soc = int(round(float(f.get("SOC"))))
             _LOG.info("Kabel vergessen: Fahrzeug %s steht zu Hause ohne Kabel (Akku %s Prozent).", nr, soc)
-            ansage_senden("kabel_vergessen", str(nr), {"name": name, "soc": soc}, cfg)
-            text = "%s steht ohne Ladekabel zu Hause, der Akku steht bei %d Prozent." % (name or ("Fahrzeug %s" % nr), soc)
-            signal_senden(cfg, "kabel", str(nr), text)
+            ansage_vormerken("kabel", str(nr), daten)
+        ansage_melden("kabel", str(nr), da, cfg, daten)
     if neu != alt:
-        json_schreiben(DATEI_KABEL, neu, 0o600)
+        merker_json_schreiben(DATEI_KABEL, neu)
     return gewarnt
 
 
@@ -4172,13 +4374,20 @@ SIGNAL_TEXTE = {
 }
 
 
-def signal_senden(cfg: dict, anlass: str, nr, text: str) -> bool:
+def signal_an(anlass: str, cfg: dict) -> bool:
+    return bool(cfg.get("signal_ein")) and str(cfg.get("signal_" + anlass)).strip() == "1"
+
+
+def signal_senden(cfg: dict, anlass: str, nr, text: str, seit: int = 0):
     """Ein Ereignis an SignalBot (ab Werk aus, je Ereignis abwaehlbar). Seit 0.9.49 (Entscheidung des Hausherrn 24.11.2026,
     F1 "Abloesen") ueber das gemeinsame Modul meldung.php in der Bruecke by_ansage.php: Thema haus/meldung/<ordner>,
-    Sperre 60 min je Anlass und Fahrzeug, Bremse 10 je Stunde, Quittung - alles im Modul."""
-    if not cfg.get("signal_ein") or str(cfg.get("signal_" + anlass)).strip() != "1":
+    Sperre 60 min je Anlass und Fahrzeug, Bremse 10 je Stunde, Quittung - alles im Modul.
+    Rueckgabe: angenommen oder nicht, None ohne Antwort der Bruecke."""
+    if not signal_an(anlass, cfg):
         return False
     auftrag = {"meldung": str(text or ""), "anlass": anlass, "nr": ganz(nr, 0)}
+    if seit:
+        auftrag["seit"] = seit
     try:
         e = subprocess.run(["php", str(SKRIPT_ANSAGE), PNAME],
                            input=json.dumps(auftrag, ensure_ascii=False).encode("utf-8"),
@@ -4186,12 +4395,12 @@ def signal_senden(cfg: dict, anlass: str, nr, text: str) -> bool:
     except (OSError, subprocess.SubprocessError) as err:
         melde_gebremst("signal_ruf", "SignalBot-Meldung %s (Fahrzeug %s): die Bruecke by_ansage.php war nicht aufrufbar (%s)."
                        % (anlass, nr, type(err).__name__), 3600)
-        return False
+        return None
     zeilen = e.stdout.decode("ascii", "replace").strip().splitlines()
     roh = zeilen[-1] if zeilen else ""
     _LOG.info("SignalBot-Meldung %s (Fahrzeug %s): rc=%d %s", anlass, nr, e.returncode,
               "".join(c if (c.isascii() and c.isalnum()) or c in "_.:,|/-=; " else " " for c in roh)[:120])
-    return e.returncode == 0 and "LAGE=angenommen" in roh
+    return "LAGE=angenommen" in roh if e.returncode in (0, 2) else None
 
 
 # ---- G8-Zusatz: Testmeldung an SignalBot (Reiter Einstellungen, byd.py --signal-test) ----
@@ -4755,8 +4964,16 @@ def befehlsbremse_lesen() -> dict:
     der PIN-Sperre, befehle: abgesetzte schaltende Befehle der letzten Stunde.
     PIN-Angaben gelten nur fuer die Zugangsdatei, unter der sie entstanden -
     eine neu gespeicherte PIN hebt die Sperre auf."""
-    b = json_lesen(DATEI_BEFEHLSBREMSE)
+    b = merker_json(DATEI_BEFEHLSBREMSE)
     jetzt = time.time()
+    if not isinstance(b.get("zugang"), str) and not merker_weg(DATEI_BEFEHLSBREMSE):
+        b = {"zugang": zugang_kennung(), "pin_bis": int(jetzt) + PIN_SPERRE, "befehle": [int(jetzt)] * BEFEHLE_JE_STUNDE}
+        befehlsbremse_schreiben(b)
+        _LOG.warning("Der Vermerk der Befehlsbremse ist nicht lesbar; zum Schutz sind schaltende Befehle %d Minuten gesperrt.",
+                     PIN_SPERRE // 60)
+    if ganz(b.get("pin_bis"), 0) > jetzt + PIN_SPERRE:      # Uhr zurueckgestellt
+        b["pin_bis"] = int(jetzt) + PIN_SPERRE
+        merker_json_schreiben(DATEI_BEFEHLSBREMSE, b)
 
     def zeiten(werte, fenster):
         return [int(t) for t in (werte or []) if isinstance(t, (int, float))
@@ -4773,7 +4990,7 @@ def befehlsbremse_lesen() -> dict:
 def befehlsbremse_schreiben(d: dict) -> None:
     d = dict(d)
     d["zugang"] = zugang_kennung()
-    json_schreiben(DATEI_BEFEHLSBREMSE, d, 0o600)
+    merker_json_schreiben(DATEI_BEFEHLSBREMSE, d)
 
 
 async def befehl_ausfuehren(client, fahrzeuge: dict, cfg: dict, z: dict,
@@ -5446,7 +5663,10 @@ async def dienst_lauf(einmal: bool) -> int:
         mqtt_ausfall_melden(cfg, merker_lesen())
         return 1
     # C3: gilt die Anmeldesperre, meldet sich der Dienst gar nicht erst an.
-    if anmeldung_lesen()["gesperrt"]:
+    sperre = anmeldung_lesen()
+    if sperre["gesperrt"]:
+        if not sperre["gemeldet"] and anmeldesperre_melden():
+            merker_json_schreiben(DATEI_ANMELDUNG, dict(merker_json(DATEI_ANMELDUNG), gemeldet=1))
         melde_gebremst("anmeldesperre", ANMELDESPERRE_TEXT, 3600)
         zustand_schreiben(ok=0, fehler=ANMELDESPERRE_TEXT)
         mqtt_ausfall_melden(cfg, merker_lesen())

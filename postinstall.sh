@@ -273,7 +273,7 @@ if [ -f "$VSICHERUNG" ] && [ -s "$VSICHERUNG" ]; then
 fi
 
 # ---------- Laufzeitdaten zurueckspielen (Nachtrag 29.10.2026) ----------
-# preupgrade.sh (Schritt 4b) hat Merker, Anmeldesperre, Befehlsbremse, offene Ladung, Ladekosten und Ansagesperre
+# preupgrade.sh (Schritt 4b) hat Merker, Anmeldesperre, Befehlsbremse, offene Ladung und Ladekosten
 # neben den Konfigordner gelegt. Zurueck kommen NUR Namen dieser festen Liste (die Sicherung bestimmt nicht, was
 # geschrieben wird), und nur, was im Datenordner fehlt. Erst wenn alles angekommen ist, geht die Sicherung weg.
 DSICHERUNG="$BASE/config/plugins/$PFOLDER.backup.daten.tar"
@@ -284,7 +284,7 @@ if [ -f "$DSICHERUNG" ] && [ ! -L "$DSICHERUNG" ] && [ -s "$DSICHERUNG" ]; then
         BY_DINHALT=$(tar -tf "$DSICHERUNG" 2>/dev/null)
         BY_DZURUECK=""
         BY_DFEHL=0
-        for f in merker.json anmeldung.json befehlsbremse.json ladung_mitschrift.json ladekosten.json ansage_sperre.json; do
+        for f in merker.json anmeldung.json befehlsbremse.json ladung_mitschrift.json ladekosten.json; do
             printf '%s\n' "$BY_DINHALT" | grep -qx "$f" || continue
             if [ -e "$PDATA/$f" ] || [ -L "$PDATA/$f" ]; then
                 continue

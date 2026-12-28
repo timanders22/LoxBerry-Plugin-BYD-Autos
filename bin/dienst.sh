@@ -209,16 +209,27 @@ laeuft() {
 # Pruefsumme von zugang.json und "gesperrt". Gelesen mit dem Python der
 # eigenen Umgebung; ohne sie oder ohne Datei gilt keine Sperre.
 anmeldung_gesperrt() {
-    [ -f "$PDATA/anmeldung.json" ] || return 1
     [ -x "$PY" ] || return 1
-    "$PY" -c 'import hashlib, json, sys
+    "$PY" -B -c 'import hashlib, json, sys
+sys.path.insert(0, sys.argv[1])
+from meld_merker import merker_lesen
 try:
-    a = json.load(open(sys.argv[1], encoding="utf-8"))
-    k = hashlib.sha256(open(sys.argv[2], "rb").read()).hexdigest()
+    a = json.loads(merker_lesen(sys.argv[2]))
+    k = hashlib.sha256(open(sys.argv[3], "rb").read()).hexdigest()
 except Exception:
     sys.exit(1)
 sys.exit(0 if isinstance(a, dict) and a.get("gesperrt") and a.get("zugang") == k else 1)' \
-        "$PDATA/anmeldung.json" "$PCONFIG/zugang.json" 2>/dev/null
+        "$PBIN_R" "$PDATA/anmeldung.json" "$PCONFIG/zugang.json" 2>/dev/null
+}
+
+# Merker des Waechters ueber meld_merker.py: "merker NAME" liest, "merker NAME WERT" schreibt, ein leerer WERT loescht.
+merker() {
+    [ $# -lt 2 ] || [ -n "$2" ] || [ -n "$(ls "$PDATA/$1" /tmp/meld_merker_*_"$1" 2>/dev/null)" ] || return 0
+    python3 -B -c 'import sys
+sys.path.insert(0, sys.argv[1])
+import meld_merker as m
+print(m.merker_lesen(sys.argv[2])) if len(sys.argv) < 4 else m.merker_schreiben(*sys.argv[2:])' \
+        "$PBIN_R" "$PDATA/$1" "${@:2}" 2>/dev/null
 }
 
 arbeitet() {
@@ -432,7 +443,10 @@ anhalten() {
 
 case "$1" in
     start)   starten ;;
-    stop)    anhalten ;;
+    stop)
+        anhalten; rc=$?
+        [ "$rc" != 0 ] || [ -n "${UPGD_LAEUFT:-}" ] || [ ! -d "$PDATA" ] || touch "$PDATA/ansage_halt" 2>/dev/null     # die Lage der Meldungen faellt still zurueck
+        exit "$rc" ;;
     restart)
         if upgrade_laeuft; then
             echo "Eine Aktualisierung dieses Plugins laeuft - der Dienst wurde nicht angefasst. Lief er vorher und wurde er seitdem nicht angehalten, startet ihn die Installation am Ende selbst; sonst danach erneut starten."
@@ -468,18 +482,18 @@ case "$1" in
                 # und zaehlt nicht. Einmal je Stunde steht es im Protokoll.
                 # Speichert der Anwender neue Zugangsdaten, gilt die Sperre
                 # nicht mehr, und der naechste Lauf startet den Dienst.
-                SPERRMERK="$PDATA/.waechter_anmeldesperre"
-                LETZT=$(cat "$SPERRMERK" 2>/dev/null || echo 0)
+                LETZT=$(merker .waechter_anmeldesperre)
                 case "$LETZT" in ''|*[!0-9]*) LETZT=0 ;; esac
                 JETZT=$(date +%s 2>/dev/null)
                 case "$JETZT" in ''|*[!0-9]*) exit 0 ;; esac
                 if [ $((JETZT - LETZT)) -ge 3600 ]; then
-                    echo "$JETZT" > "$SPERRMERK"
+                    merker .waechter_anmeldesperre "$JETZT"
+                    "$PY" "$SKRIPT" --einmal >/dev/null 2>&1     # holt nur die Benachrichtigung nach, falls sie fehlt; angemeldet wird nicht
                     echo "[$(date '+%Y-%m-%d %H:%M:%S')] Waechter: die Anmeldesperre gilt - kein Neustart, bis das Passwort neu eingetragen und gespeichert ist." >> "$LOGDATEI"
                 fi
                 exit 0
             fi
-            rm -f "$PDATA/.waechter_anmeldesperre"
+            merker .waechter_anmeldesperre ''
             if ! laeuft; then
                 GRUND="Dienst lief nicht"
             elif ! arbeitet; then
@@ -491,11 +505,10 @@ case "$1" in
             fi
         fi
         if [ -n "$GRUND" ]; then
-            ZAEHLER="$PDATA/.waechter_fehl"
-            N=$(cat "$ZAEHLER" 2>/dev/null || echo 0)
+            N=$(merker .waechter_fehl)
             case "$N" in ''|*[!0-9]*) N=0 ;; esac
             if [ "$N" -ge 3 ]; then
-                LETZT=$(cat "$PDATA/.waechter_zeit" 2>/dev/null || echo 0)
+                LETZT=$(merker .waechter_zeit)
                 case "$LETZT" in ''|*[!0-9]*) LETZT=0 ;; esac
                 JETZT=$(date +%s 2>/dev/null)
                 # Ohne lesbare Uhr faellt die Bremse geschlossen aus: kein
@@ -507,7 +520,7 @@ case "$1" in
                     exit 0
                 fi
             fi
-            date +%s > "$PDATA/.waechter_zeit"
+            merker .waechter_zeit "$(date +%s)"
             echo "[$(date '+%Y-%m-%d %H:%M:%S')] Waechter: $GRUND, wird neu gestartet (Fehlversuche bisher: $N)." >> "$LOGDATEI"
             # C3: der Zaehler zaehlt JEDEN Neustart seit dem letzten Lauf, der
             # den Dienst laufen sah - auch einen, den starten() "gestartet"
@@ -515,10 +528,10 @@ case "$1" in
             # ein Dienst, der nach drei Sekunden an der Anmeldung starb, wurde
             # jede Minute neu gestartet (gemessen, Code-Pruefer T3). Geloescht
             # wird er nur im Zweig darunter.
-            echo $((N + 1)) > "$ZAEHLER"
+            merker .waechter_fehl "$((N + 1))"
             starten >> "$STARTLOG" 2>&1 || true
         else
-            rm -f "$PDATA/.waechter_fehl"
+            merker .waechter_fehl ''
         fi
         ;;
     *)

@@ -130,7 +130,7 @@ function by_schaubild_sperre($befehl, $wert)
         if (empty($c['steuerung_ein'])) { $g[] = sprintf(by_t('BILD.S_HAKEN'), by_t('EINST.L_STEUERUNG_EIN')); }
         if (in_array($b, array('verriegeln', 'entriegeln'), true) && empty($c['gefahr_ein'])) { $g[] = sprintf(by_t('BILD.S_HAKEN'), by_t('EINST.L_GEFAHR_EIN')); }
         if (by_zugang()['pin_laenge'] === 0) { $g[] = by_t('BILD.S_PIN'); }
-        $s = by_json_lesen(by_paths()['datadir'] . '/befehlsbremse.json');
+        $s = json_decode(meld_merker_lesen(by_paths()['datadir'] . '/befehlsbremse.json'), true);
         if (isset($s['pin_bis']) && is_numeric($s['pin_bis']) && $s['pin_bis'] > time()) { $g[] = sprintf(by_t('BILD.S_PINPAUSE'), date('H:i', (int) $s['pin_bis'])); }
     }
     if (by_dienst_pid() === 0) { $g[] = by_t('BILD.S_DIENST'); }
